@@ -6,6 +6,9 @@ interface ImportMetaEnv {
   readonly VITE_GITHUB_APP_CLIENT_ID?: string;
 }
 
+/** Commit SHA of this build on Vercel, or "dev" anywhere else. */
+declare const __APP_VERSION__: string;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
