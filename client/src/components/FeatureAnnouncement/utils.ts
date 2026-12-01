@@ -16,6 +16,13 @@ export interface FeatureAnnouncement {
 // version is lower see the popup once, after which it is marked as seen.
 export const FEATURE_ANNOUNCEMENTS: FeatureAnnouncement[] = [
   {
+    version: 19,
+    title: "See what changed since you last looked",
+    description:
+      "The graph now shows what changed when you come back to it. When the PRs refresh while you are on another tab or window, the graph waits. The next time you come back, new PRs fade in, the others move to their new places, and a PR whose state changed pulses: it went to draft or ready, got a new review, a merge conflict, or fell behind its base branch.",
+    date: "2026-12-01",
+  },
+  {
     version: 18,
     title: "See when the graph was last updated",
     description:

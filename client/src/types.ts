@@ -341,19 +341,10 @@ export interface GraphData {
 
 export type Orientation = "horizontal" | "vertical";
 
+// A node of the forest buildTrees assembles, before ELK places it.
 export interface LayoutNode {
   data: GraphNode;
-  x: number;
-  y: number;
   children: LayoutNode[];
-}
-
-export interface FlatEdge {
-  source: LayoutNode;
-  target: LayoutNode;
-  hasConflict: boolean;
-  isMergeable: boolean;
-  reviewStatus: EdgeReviewStatus;
 }
 
 export interface EdgeFlags {

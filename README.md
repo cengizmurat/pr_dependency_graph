@@ -1,6 +1,6 @@
 # PR Dependency Graph
 
-A React application that visualizes pull request dependency graphs for GitHub repositories. It detects stacked PRs (where one PR's base branch is another PR's head branch) and renders an interactive D3.js directed acyclic graph.
+A React application that visualizes pull request dependency graphs for GitHub repositories. It detects stacked PRs (where one PR's base branch is another PR's head branch) and draws them as an interactive directed acyclic graph with React Flow.
 
 ![Example](./example.svg)
 
@@ -57,8 +57,25 @@ returning users see each unread one once, as a popup.
 3. The app fetches all open PRs directly from the GitHub GraphQL API.
 4. Stacked PR dependencies are detected: if PR-B's base branch matches PR-A's head branch, PR-B depends on PR-A.
 5. PRs belonging to a native GitHub stack also carry their stack membership, read from the `stack` and `stackEntry` fields on the GraphQL `PullRequest` type. A stack badge on the card shows the PR's layer, e.g. `2/3`. GitHub rejects the update-branch endpoint for a stacked PR — a stack is rebased as a whole, and only the PR's own "Rebase Stack" button or `gh stack rebase` can ask for that — so the update badge opens the pull request instead. Repositories without GitHub's stacked pull requests are unaffected: the fields are dropped from the query and the branch heuristic above still applies.
-6. An interactive force-directed graph is rendered with clickable PR nodes.
+6. The graph is laid out by elkjs and drawn with React Flow, with clickable PR nodes. See [How the Graph Is Drawn](#how-the-graph-is-drawn).
 7. Teams asked for a review show on the card next to the people. A PR that asks a team counts as asking each member of it, so the reviewer filter and the "Requested reviews" shortcut find it for them. To count only the people asked by name, set "Team review requests" to "Ignored" in Settings. Reading teams needs the `read:org` scope: the sign-in asks for it, and a personal access token needs it too. Without it the teams are left out and everything else still works. If you signed in before this change, sign out and in again to grant it.
+
+## How the Graph Is Drawn
+
+Three libraries share the work:
+
+| Library | What it does |
+| --- | --- |
+| [React Flow](https://reactflow.dev) (`@xyflow/react`) | The canvas: pan, zoom, and the PR cards and branch chips as custom nodes. A card is read-only: a click opens the PR, and a drag anywhere, cards included, pans the view. |
+| [elkjs](https://github.com/kieler/elkjs) | Places the nodes, with ELK's layered algorithm. The order of the stacks (freshest first) is still decided by the app; ELK is told to keep it and only decides the coordinates. It runs in a web worker, loaded the first time a graph is drawn. |
+| [Motion](https://motion.dev) | Animates the nodes. A card fades in when it appears, glides to its new place when the layout changes, fades back and forth with the filters, and pulses when its state changed: it went to draft or ready, got a new review state, a conflict, or fell behind its base branch. |
+
+The graph shows what changed when you are there to see it. A refresh that
+lands while the window does not have focus (the 15-minute refresh in a
+background tab, or a window behind another one) is held back. The next time
+the window gets focus, the new cards appear, the others move, and the cards
+whose state changed pulse. With `prefers-reduced-motion`, the graph changes
+without the animations.
 
 ## Folder Churn Counts Commits, Not Lines
 

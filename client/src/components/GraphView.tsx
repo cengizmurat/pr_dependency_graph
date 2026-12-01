@@ -1,26 +1,25 @@
 import { useMemo, useRef, useEffect, useState, useCallback } from "react";
-import * as d3 from "d3";
+import { ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import "@xyflow/react/dist/base.css";
+import { useReducedMotion } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { GraphData, PRNode, Orientation, EdgeFlags, FilteredDisplay } from "../types";
 import { mergeAndCascade, updatePRBranch } from "../github";
 import { collectDescendantPRs, isPR } from "../utils";
 import { collectFocusIds } from "../prFocus";
 import { restrictGraphToPRs } from "../graph";
-import { PR_WIDTH, SPACING, COLORS } from "../constants";
+import { COLORS } from "../constants";
+import { layoutGraph, type GraphLayout } from "../elkLayout";
+import { prVisibleState, stateChanged, type PRVisibleState } from "../nodeState";
+import { useWatchedValue } from "../hooks/useWatchedValue";
+import { useAnimatedPositions, type Point } from "../hooks/useAnimatedPositions";
 import {
-  buildTrees,
-  layoutTree,
-  flattenTree,
-  flattenEdges,
-  nodeWidth,
-  nodeHeight,
-  edgePath,
-  strokeColor,
-  bgColor,
-} from "../graphLayout";
-import { prReviewState, PR_REVIEW_STATE_COLOR } from "../reviewState";
-import PRCard from "./PRCard";
-import BranchCard from "./BranchCard";
+  nodeTypes,
+  edgeTypes,
+  ARROW_MARKER_ID,
+  type GraphFlowNode,
+  type DependencyFlowEdge,
+} from "./GraphFlowParts";
 import Legend from "./Legend";
 import FilterShortcuts from "./FilterShortcuts";
 
@@ -34,10 +33,31 @@ const HIGHLIGHT_MARGIN = 60;
 // the cards stop growing and just sit in the middle.
 const MAX_HIGHLIGHT_SCALE = 1.2;
 
-// How far the rest of the graph fades back while some of it is picked out —
-// by a focused stack, or by the toolbar filters. It stays visible: the picked
-// PRs are the point, but the surrounding graph is the context they live in.
-const UNFOCUSED_OPACITY = 0.18;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 3;
+
+// Space kept between the framed area and the edge of the screen, in pixels.
+const FIT_PADDING = 40;
+
+const FIT_DURATION_MS = 500;
+
+// When a whole graph appears at once, its cards fade in one after the other,
+// this many seconds apart, up to the cap.
+const ENTER_STAGGER_S = 0.02;
+const ENTER_STAGGER_MAX_S = 0.4;
+// A card joining a graph that is already on screen waits for the cards around
+// it to start moving out of its way.
+const ENTER_LATE_DELAY_S = 0.15;
+
+// The edge flags of each PR — those of the dependency coming into it — when
+// they say something (a conflict, or ready to merge).
+function mergeFlagsByNode(layout: GraphLayout): Map<string, EdgeFlags> {
+  const flags = new Map<string, EdgeFlags>();
+  for (const e of layout.edges) {
+    if (e.flags.hasConflict || e.flags.isMergeable) flags.set(e.child, e.flags);
+  }
+  return flags;
+}
 
 interface Props {
   data: GraphData;
@@ -59,7 +79,22 @@ interface Props {
   filteredDisplay?: FilteredDisplay;
 }
 
-export default function GraphView({
+export default function GraphView(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <GraphCanvas {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+// Opens the PR, or the branch, a card stands for. The badges on a card stop
+// their own clicks, so this only runs for a click on the card itself.
+function openNode(_event: React.MouseEvent, node: GraphFlowNode) {
+  const url = node.type === "pr" ? node.data.pr.url : node.data.branch.url;
+  window.open(url, "_blank", "noopener");
+}
+
+function GraphCanvas({
   data,
   orientation,
   token,
@@ -68,14 +103,17 @@ export default function GraphView({
   highlightPRs = null,
   filteredDisplay = "fade",
 }: Props) {
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const gRef = useRef<SVGGElement>(null);
-  const cardLayerRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const reduceMotion = useReducedMotion() ?? false;
+  const { setViewport } = useReactFlow();
   const [merging, setMerging] = useState<number | null>(null);
   const [updatingPRs, setUpdatingPRs] = useState<Set<number>>(new Set());
   const [currentlyUpdating, setCurrentlyUpdating] = useState<number | null>(null);
+  // The PRs as the reader last saw them. A refresh that lands while the
+  // window doesn't have focus waits for it, so the cards that appear, move or
+  // change state are animated when the reader is back to see it.
+  const watchedData = useWatchedValue(data);
   // The graph that actually gets drawn. Normally the whole of it: the filters
   // pick PRs out, they don't decide who is on the graph. With the setting on
   // "hide" they do decide, and the PRs they leave out come off before the
@@ -87,17 +125,17 @@ export default function GraphView({
   const shownData = useMemo(
     () =>
       filteredDisplay === "hide" && highlightPRs
-        ? restrictGraphToPRs(data, highlightPRs)
-        : data,
-    [data, highlightPRs, filteredDisplay],
+        ? restrictGraphToPRs(watchedData, highlightPRs)
+        : watchedData,
+    [watchedData, highlightPRs, filteredDisplay],
   );
 
   // Node ids making up the focused stack, or null when nothing is focused (or
   // the focused PR isn't part of this graph). Read from the whole graph, so a
   // stack is the stack whatever the filters are hiding of it.
   const focusIds = useMemo(
-    () => (focusPR === null ? null : collectFocusIds(focusPR, data.nodes)),
-    [focusPR, data.nodes],
+    () => (focusPR === null ? null : collectFocusIds(focusPR, watchedData.nodes)),
+    [focusPR, watchedData.nodes],
   );
 
   // Node ids drawn at full strength; everything else fades back. Selections
@@ -249,57 +287,173 @@ export default function GraphView({
     [token, data, queryClient],
   );
 
-  const { allNodes, allEdges, nodeFlags, totalWidth, totalHeight } =
-    useMemo(() => {
-      const { roots: trees, edgeFlagsMap } = buildTrees(shownData);
-      const gap = SPACING[orientation].sibling;
-      let nextSecondary = gap;
-      for (const tree of trees) {
-        nextSecondary = layoutTree(tree, nextSecondary, orientation) + gap;
-      }
-      const nodes = trees.flatMap(flattenTree);
-      const edges = trees.flatMap((t) => flattenEdges(t, edgeFlagsMap));
+  // ELK works asynchronously (in a worker), so the layout is state: the graph
+  // on screen stays as it is until the next layout is ready, then moves to it.
+  const [layout, setLayout] = useState<GraphLayout | null>(null);
+  // Bumped once per state change of a PR: the card pulses on each new value.
+  const [pulses, setPulses] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // Delays for the cards that are new in the current layout.
+  const [enterDelays, setEnterDelays] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // What each PR card showed in the previous layout, to tell what changed.
+  const lastStates = useRef<Map<string, PRVisibleState>>(new Map());
+  const lastIds = useRef<Set<string>>(new Set());
 
-      const nf = new Map<string, EdgeFlags>();
-      for (const e of edges) {
-        if (e.hasConflict || e.isMergeable) {
-          nf.set(e.target.data.id, {
-            hasConflict: e.hasConflict,
-            isMergeable: e.isMergeable,
-            reviewStatus: e.reviewStatus,
+  useEffect(() => {
+    let cancelled = false;
+    layoutGraph(shownData, orientation)
+      .then((next) => {
+        if (cancelled) return;
+
+        const flags = mergeFlagsByNode(next);
+        const states = new Map<string, PRVisibleState>();
+        const changed: string[] = [];
+        for (const n of next.nodes) {
+          if (!isPR(n.data)) continue;
+          const state = prVisibleState(n.data, flags.get(n.data.id));
+          const before = lastStates.current.get(n.data.id);
+          if (before && stateChanged(before, state)) changed.push(n.data.id);
+          states.set(n.data.id, state);
+        }
+        // A PR that leaves the graph (filtered out with the setting on
+        // "hide") keeps what it showed, so it isn't taken for new on return.
+        for (const [id, state] of lastStates.current) {
+          if (!states.has(id)) states.set(id, state);
+        }
+        lastStates.current = states;
+
+        const firstLayout = lastIds.current.size === 0;
+        const delays = new Map<string, number>();
+        let index = 0;
+        for (const n of next.nodes) {
+          if (lastIds.current.has(n.data.id)) continue;
+          delays.set(
+            n.data.id,
+            firstLayout
+              ? Math.min(index++ * ENTER_STAGGER_S, ENTER_STAGGER_MAX_S)
+              : ENTER_LATE_DELAY_S,
+          );
+        }
+        lastIds.current = new Set(next.nodes.map((n) => n.data.id));
+
+        if (changed.length > 0) {
+          setPulses((prev) => {
+            const bumped = new Map(prev);
+            for (const id of changed) bumped.set(id, (bumped.get(id) ?? 0) + 1);
+            return bumped;
           });
         }
-      }
+        setEnterDelays(delays);
+        setLayout(next);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) console.error("Graph layout failed", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shownData, orientation]);
 
-      if (orientation === "horizontal") {
-        const maxX = nodes.reduce((m, n) => Math.max(m, n.x), 0);
-        return {
-          allNodes: nodes,
-          allEdges: edges,
-          nodeFlags: nf,
-          totalWidth: maxX + PR_WIDTH + 80,
-          totalHeight: nextSecondary,
-        };
-      }
-      const maxBottom = nodes.reduce(
-        (m, n) => Math.max(m, n.y + nodeHeight(n.data) / 2),
-        0,
-      );
-      return {
-        allNodes: nodes,
-        allEdges: edges,
-        nodeFlags: nf,
-        totalWidth: nextSecondary,
-        totalHeight: maxBottom + 80,
+  const targets = useMemo(
+    () =>
+      layout
+        ? new Map<string, Point>(layout.nodes.map((n) => [n.data.id, { x: n.x, y: n.y }]))
+        : null,
+    [layout],
+  );
+  const positions = useAnimatedPositions(targets, reduceMotion);
+
+  // Everything about a node but its position, so a frame of a move only
+  // changes the positions.
+  const nodeData = useMemo(() => {
+    const result = new Map<string, GraphFlowNode>();
+    if (!layout) return result;
+    const flags = mergeFlagsByNode(layout);
+    for (const n of layout.nodes) {
+      const common = {
+        dimmed: !!highlightIds && !highlightIds.has(n.data.id),
+        enterDelay: enterDelays.get(n.data.id) ?? 0,
+        orientation,
+        width: n.width,
+        height: n.height,
       };
-    }, [shownData, orientation]);
+      const base = {
+        id: n.data.id,
+        position: { x: n.x, y: n.y },
+        width: n.width,
+        height: n.height,
+      };
+      if (isPR(n.data)) {
+        const f = flags.get(n.data.id);
+        result.set(n.data.id, {
+          ...base,
+          type: "pr",
+          data: {
+            ...common,
+            pr: n.data,
+            mergeStatus: f ? { hasConflict: f.hasConflict, isMergeable: f.isMergeable } : undefined,
+            pulse: pulses.get(n.data.id) ?? 0,
+            isMerging: merging === n.data.number,
+            isUpdating: updatingPRs.has(n.data.number),
+            isCurrentlyUpdating: currentlyUpdating === n.data.number,
+            onMerge: handleMerge,
+            onUpdateBranch: handleUpdateBranch,
+            onFocus: onFocusPR,
+          },
+        });
+      } else {
+        result.set(n.data.id, {
+          ...base,
+          type: "branch",
+          data: { ...common, branch: n.data },
+        });
+      }
+    }
+    return result;
+  }, [
+    layout,
+    highlightIds,
+    enterDelays,
+    orientation,
+    pulses,
+    merging,
+    updatingPRs,
+    currentlyUpdating,
+    handleMerge,
+    handleUpdateBranch,
+    onFocusPR,
+  ]);
+
+  const nodes = useMemo(
+    () =>
+      [...nodeData.values()].map((n) => {
+        const at = positions.get(n.id);
+        return at ? { ...n, position: at } : n;
+      }),
+    [nodeData, positions],
+  );
+
+  const edges = useMemo<DependencyFlowEdge[]>(
+    () =>
+      (layout?.edges ?? []).map((e) => ({
+        id: e.id,
+        type: "dependency",
+        // React Flow draws the arrow at the target, and the arrow points at
+        // what the PR is opened against.
+        source: e.child,
+        target: e.parent,
+        data: {
+          dimmed:
+            !!highlightIds && !(highlightIds.has(e.parent) && highlightIds.has(e.child)),
+        },
+      })),
+    [layout, highlightIds],
+  );
 
   // The area the view frames: whatever is picked out — a focused stack, the
   // PRs a filter keeps, or both — enveloped as a whole. With nothing picked
-  // out that is the entire graph, measured the same way rather than from the
-  // layout extents, which miss the half of a root branch node that sits left
-  // of the origin.
+  // out that is the entire graph.
   const { viewBox, framedSelection } = useMemo(() => {
+    if (!layout) return { viewBox: null, framedSelection: false };
     // Only the PR cards are framed. A base-branch chip is a label for what the
     // stack sits on rather than one of the things picked out, and it hangs off
     // to the side of its PRs — including it would stretch the box (and pull
@@ -311,18 +465,18 @@ export default function GraphView({
     // resting view, chips included. It is still zoomed as a selection: two
     // cards left over shouldn't be blown up to fill the viewport.
     const nothingDimmed =
-      !highlightIds || allNodes.every((n) => highlightIds.has(n.data.id));
+      !highlightIds || layout.nodes.every((n) => highlightIds.has(n.data.id));
     const picked =
       highlightIds && !nothingDimmed
-        ? allNodes.filter((n) => highlightIds.has(n.data.id) && isPR(n.data))
-        : allNodes;
+        ? layout.nodes.filter((n) => highlightIds.has(n.data.id) && isPR(n.data))
+        : layout.nodes;
     // Nothing picked out that the layout actually holds — a filter that keeps
     // nothing, or a highlighted PR the tree builder dropped — still leaves a
     // graph to show, framed whole. It is not a selection, so it is neither
     // zoomed into nor outlined.
     if (picked.length === 0) {
       return {
-        viewBox: { x: 0, y: 0, width: totalWidth, height: totalHeight },
+        viewBox: { x: 0, y: 0, width: layout.width, height: layout.height },
         framedSelection: false,
       };
     }
@@ -332,68 +486,62 @@ export default function GraphView({
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const n of picked) {
-      const w = nodeWidth(n.data);
-      const h = nodeHeight(n.data);
-      minX = Math.min(minX, n.x - w / 2);
-      maxX = Math.max(maxX, n.x + w / 2);
-      minY = Math.min(minY, n.y - h / 2);
-      maxY = Math.max(maxY, n.y + h / 2);
+      minX = Math.min(minX, n.x);
+      maxX = Math.max(maxX, n.x + n.width);
+      minY = Math.min(minY, n.y);
+      maxY = Math.max(maxY, n.y + n.height);
     }
+    const margin = highlightIds !== null ? HIGHLIGHT_MARGIN : 0;
     return {
       viewBox: {
-        x: minX - HIGHLIGHT_MARGIN,
-        y: minY - HIGHLIGHT_MARGIN,
-        width: maxX - minX + HIGHLIGHT_MARGIN * 2,
-        height: maxY - minY + HIGHLIGHT_MARGIN * 2,
+        x: minX - margin,
+        y: minY - margin,
+        width: maxX - minX + margin * 2,
+        height: maxY - minY + margin * 2,
       },
       framedSelection: highlightIds !== null,
     };
-  }, [allNodes, highlightIds, totalWidth, totalHeight]);
+  }, [layout, highlightIds]);
 
-  // Depending on the four numbers rather than the object keeps fitView stable
-  // across a background refresh that leaves the layout where it was, so the
-  // graph doesn't jump back to the fitted view under a panned/zoomed reader.
-  const { x: viewX, y: viewY, width: viewWidth, height: viewHeight } = viewBox;
-
-  const fitView = useCallback(() => {
-    const viewport = viewportRef.current;
-    const g = gRef.current;
-    const cardLayer = cardLayerRef.current;
-    if (!viewport || !g || !cardLayer) return;
-
-    const width = viewport.clientWidth;
-    const height = viewport.clientHeight;
-    const padding = 40;
-    const scaleX = (width - padding * 2) / viewWidth;
-    const scaleY = (height - padding * 2) / viewHeight;
-    const scale = framedSelection
-      ? Math.min(scaleX, scaleY, MAX_HIGHLIGHT_SCALE)
-      : Math.min(scaleX, scaleY);
-    const tx = (width - viewWidth * scale) / 2 - viewX * scale;
-    const ty = (height - viewHeight * scale) / 2 - viewY * scale;
-
-    // The edges and card outlines (SVG) and the card contents (HTML) are two
-    // layers moved by the same transform, so they stay on top of each other.
-    const zoom = d3
-      .zoom<HTMLDivElement, unknown>()
-      .scaleExtent([0.1, 3])
-      .on("zoom", (event: d3.D3ZoomEvent<HTMLDivElement, unknown>) => {
-        const t = event.transform;
-        g.setAttribute("transform", t.toString());
-        cardLayer.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.k})`;
-      });
-
-    const sel = d3.select(viewport);
-    sel.call(zoom);
-    sel.call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
-  }, [viewX, viewY, viewWidth, viewHeight, framedSelection]);
+  // Depending on the four numbers rather than the object keeps the view still
+  // across a refresh that leaves the layout where it was, so the graph doesn't
+  // jump back to the fitted view under a panned/zoomed reader.
+  const viewX = viewBox?.x;
+  const viewY = viewBox?.y;
+  const viewWidth = viewBox?.width;
+  const viewHeight = viewBox?.height;
+  const hasFitted = useRef(false);
 
   useEffect(() => {
-    fitView();
-  }, [fitView]);
+    const container = containerRef.current;
+    if (
+      !container ||
+      viewX === undefined ||
+      viewY === undefined ||
+      !viewWidth ||
+      !viewHeight
+    ) {
+      return;
+    }
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const scaleX = (width - FIT_PADDING * 2) / viewWidth;
+    const scaleY = (height - FIT_PADDING * 2) / viewHeight;
+    const scale = Math.max(
+      MIN_ZOOM,
+      Math.min(scaleX, scaleY, framedSelection ? MAX_HIGHLIGHT_SCALE : MAX_ZOOM),
+    );
+    const x = (width - viewWidth * scale) / 2 - viewX * scale;
+    const y = (height - viewHeight * scale) / 2 - viewY * scale;
+    // The first fit is instant: there is nothing on screen to move from.
+    const duration = hasFitted.current && !reduceMotion ? FIT_DURATION_MS : 0;
+    hasFitted.current = true;
+    void setViewport({ x, y, zoom: scale }, { duration });
+  }, [viewX, viewY, viewWidth, viewHeight, framedSelection, reduceMotion, setViewport]);
 
   return (
     <div
+      ref={containerRef}
       style={{
         position: "relative",
         width: "100%",
@@ -419,154 +567,41 @@ export default function GraphView({
         <Legend />
         <FilterShortcuts viewerLogin={data.viewerLogin} />
       </div>
-      <div
-        ref={viewportRef}
-        // Pan and zoom are read from here rather than from the SVG, so a drag
-        // that starts on a card (which sits in the HTML layer above the SVG)
-        // still moves the graph.
-        style={{
-          position: "absolute",
-          inset: 0,
-          overflow: "hidden",
-          touchAction: "none",
-        }}
-      >
-        <svg
-          width="100%"
-          height="100%"
-          style={{ display: "block" }}
-        >
-          <defs>
-            <marker
-              id="arrowhead"
-              viewBox="0 -5 10 10"
-              refX={10}
-              refY={0}
-              markerWidth={8}
-              markerHeight={8}
-              orient="auto"
-            >
-              <path d="M0,-5L10,0L0,5" fill={COLORS.edge} />
-            </marker>
-          </defs>
 
-          <g ref={gRef}>
-            {allEdges.map((e, i) => (
-              <path
-                key={i}
-                d={edgePath(e, orientation)}
-                fill="none"
-                stroke={COLORS.edge}
-                strokeWidth={2}
-                markerEnd="url(#arrowhead)"
-                // A dependency is picked out only when both of its ends are, so
-                // the link coming in from a PR that isn't fades back with it.
-                opacity={
-                  highlightIds &&
-                  !(
-                    highlightIds.has(e.source.data.id) &&
-                    highlightIds.has(e.target.data.id)
-                  )
-                    ? UNFOCUSED_OPACITY
-                    : 1
-                }
-              />
-            ))}
+      {/* The arrowhead every dependency edge ends in. */}
+      <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
+        <defs>
+          <marker
+            id={ARROW_MARKER_ID}
+            viewBox="0 -5 10 10"
+            refX={10}
+            refY={0}
+            markerWidth={8}
+            markerHeight={8}
+            orient="auto"
+          >
+            <path d="M0,-5L10,0L0,5" fill={COLORS.edge} />
+          </marker>
+        </defs>
+      </svg>
 
-            {allNodes.map((n) => {
-              const w = nodeWidth(n.data);
-              const h = nodeHeight(n.data);
-              const isHovered = hoveredId === n.data.id;
-              // Every PR carries a review state, so a PR node's border always
-              // shows it; only branch nodes fall back to the plain stroke.
-              const reviewState = isPR(n.data) ? prReviewState(n.data) : null;
-              const stroke = isHovered
-                ? COLORS.hover
-                : reviewState
-                  ? PR_REVIEW_STATE_COLOR[reviewState]
-                  : strokeColor(n.data);
-
-              return (
-                <rect
-                  key={n.data.id}
-                  x={n.x - w / 2}
-                  y={n.y - h / 2}
-                  width={w}
-                  height={h}
-                  rx={8}
-                  ry={8}
-                  fill={bgColor(n.data)}
-                  stroke={stroke}
-                  // Thick border for the states worth noticing. "No review
-                  // requested" stays hairline: every PR has a state now, so
-                  // emphasising all of them would emphasise none of them.
-                  strokeWidth={reviewState && reviewState !== "none" ? 5 : 1.5}
-                  opacity={
-                    highlightIds && !highlightIds.has(n.data.id) ? UNFOCUSED_OPACITY : 1
-                  }
-                />
-              );
-            })}
-          </g>
-        </svg>
-
-        {/* The card contents are plain HTML laid over the SVG, not HTML inside
-            a <foreignObject>. Safari draws positioned or transformed HTML in a
-            foreignObject at the wrong place — at the corner of the page instead
-            of inside its card — which left every card empty on an iPhone. */}
-        <div
-          ref={cardLayerRef}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: 0,
-            height: 0,
-            transformOrigin: "0 0",
-          }}
-        >
-          {allNodes.map((n) => {
-            const w = nodeWidth(n.data);
-            const h = nodeHeight(n.data);
-
-            return (
-              <div
-                key={n.data.id}
-                title="Open PR"
-                style={{
-                  position: "absolute",
-                  left: n.x - w / 2,
-                  top: n.y - h / 2,
-                  width: w,
-                  height: h,
-                  cursor: "pointer",
-                  opacity:
-                    highlightIds && !highlightIds.has(n.data.id) ? UNFOCUSED_OPACITY : 1,
-                }}
-                onMouseEnter={() => setHoveredId(n.data.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onClick={() => window.open(n.data.url, "_blank", "noopener")}
-              >
-                {isPR(n.data) ? (
-                  <PRCard
-                    pr={n.data}
-                    mergeStatus={nodeFlags.get(n.data.id)}
-                    isMerging={merging === n.data.number}
-                    isUpdating={updatingPRs.has(n.data.number)}
-                    isCurrentlyUpdating={currentlyUpdating === n.data.number}
-                    onMerge={handleMerge}
-                    onUpdateBranch={handleUpdateBranch}
-                    onFocus={onFocusPR}
-                    orientation={orientation}
-                  />
-                ) : (
-                  <BranchCard branch={n.data} />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <ReactFlow<GraphFlowNode, DependencyFlowEdge>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        // A read-only graph: cards open their PR on click, and dragging
+        // anywhere — cards included — pans the view.
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        nodesFocusable={false}
+        edgesFocusable={false}
+        onNodeClick={openNode}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
+        style={{ background: "transparent" }}
+      />
     </div>
   );
 }
