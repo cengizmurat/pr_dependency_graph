@@ -244,3 +244,22 @@ than the sharer's narrowed view. If the focused PR was opened before the
 reader's default date range, the range is widened to the day it was opened so
 the stack still loads; a PR that is closed, outside the reader's filters or
 nonexistent is reported in the banner instead.
+
+## Open Tabs Pick Up a New Deploy
+
+The API reports which version is deployed: `GET /api/version` returns
+`{ "version": "<commit SHA>" }`, and every API response carries the same value
+in an `X-App-Version` header. The client bundle is built with the same commit
+SHA, so the two can be compared.
+
+An open tab asks for the version when it loads, every five minutes, and when it
+comes back into view. If the versions differ, the tab reloads:
+
+- right away on load, or when the viewer returns to the tab;
+- otherwise when the viewer next switches away, so the page does not change
+  while they are reading it.
+
+Each new version gets one reload per tab. If the reload still brings back a
+bundle that does not match, the tab stays as it is rather than reloading again.
+Outside Vercel there is no commit SHA, both sides report `dev`, and the check is
+off.
