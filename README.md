@@ -77,9 +77,11 @@ gets focus. Then it plays in steps:
 
 1. The cards about to change state (draft or ready, a new review state, a
    conflict, falling behind) or to leave the graph glow for 3 seconds.
-2. The cards that leave fade out.
-3. The rest moves to its new place, the changed cards take their new state,
-   and new cards grow in, stack by stack.
+2. The cards that leave fade out, and their places stay empty for a moment.
+3. The other cards slide into the empty places, the changed cards take their
+   new state, and new cards grow in, stack by stack.
+
+From the fade-out to the end of the slide, a removal takes about 3 seconds.
 
 A refresh never changes the zoom or the position you chose. The view zooms to
 fit only on the first load, and when you change the filters, the focused PR,

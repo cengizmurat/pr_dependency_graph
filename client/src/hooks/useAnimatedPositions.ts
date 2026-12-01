@@ -7,8 +7,10 @@ export interface Point {
 }
 
 // Long enough to follow a card to its new place.
-export const MOVE_DURATION_S = 1.2;
-const MOVE_EASE = [0.22, 1, 0.36, 1] as const;
+export const MOVE_DURATION_S = 1.4;
+// Ease in and out, so the whole move is visible rather than a jump followed by
+// a long settle.
+const MOVE_EASE = [0.45, 0, 0.25, 1] as const;
 
 // Node positions that glide to a new layout rather than jump to it.
 //
