@@ -40,6 +40,9 @@ export interface GraphLayout {
   height: number;
 }
 
+// Ids of the invisible nodes that keep a stack's rows to itself; see below.
+const PLACEHOLDER_PREFIX = "placeholder:";
+
 let elk: ElkInstance | null = null;
 
 function getElk(): ElkInstance {
@@ -98,29 +101,65 @@ export async function layoutGraph(
   };
   roots.forEach(collectEdges);
 
+  // ELK packs a layer as tightly as it can, so a short stack would share its
+  // rows with the deeper PRs of the stack next to it — and a PR would read as
+  // stacked on the card it happens to sit beside. Each stack has to own its
+  // rows (its columns, when vertical) all the way across the graph, which is
+  // what the old hand-written tree layout did.
+  //
+  // So every PR that has nothing stacked on it is followed, in each deeper
+  // layer, by an invisible placeholder as tall as the PR (as wide, when
+  // vertical), chained to it. The placeholders hold the PR's rows; nothing
+  // from another stack can be placed beside it. They are dropped from the
+  // result.
+  const depthOf = new Map<string, number>();
+  const measureDepth = (node: LayoutNode, depth: number) => {
+    depthOf.set(node.data.id, depth);
+    node.children.forEach((c) => measureDepth(c, depth + 1));
+  };
+  roots.forEach((r) => measureDepth(r, 0));
+  const maxDepth = Math.max(0, ...depthOf.values());
+
+  const isH = orientation === "horizontal";
+  const elkNodes: ElkNode[] = [];
+  const elkEdges: ElkExtendedEdge[] = edges.map((e) => ({
+    id: e.id,
+    sources: [e.parent],
+    targets: [e.child],
+  }));
+  for (const n of ordered) {
+    const width = nodeWidth(n.data);
+    const height = nodeHeight(n.data);
+    elkNodes.push({ id: n.data.id, width, height });
+    if (n.children.length > 0) continue;
+    let previous = n.data.id;
+    for (let depth = depthOf.get(n.data.id)! + 1; depth <= maxDepth; depth++) {
+      const id = `${PLACEHOLDER_PREFIX}${n.data.id}:${depth}`;
+      elkNodes.push(isH ? { id, width: 1, height } : { id, width, height: 1 });
+      elkEdges.push({ id: `${previous}->${id}`, sources: [previous], targets: [id] });
+      previous = id;
+    }
+  }
+
   const graph: ElkNode = {
     id: "root",
     layoutOptions: layoutOptions(orientation),
-    children: ordered.map((n) => ({
-      id: n.data.id,
-      width: nodeWidth(n.data),
-      height: nodeHeight(n.data),
-    })),
-    edges: edges.map(
-      (e): ElkExtendedEdge => ({ id: e.id, sources: [e.parent], targets: [e.child] }),
-    ),
+    children: elkNodes,
+    edges: elkEdges,
   };
 
   const result = await getElk().layout(graph);
 
   const byId = new Map(ordered.map((n) => [n.data.id, n.data]));
-  const nodes: PlacedNode[] = (result.children ?? []).map((c) => ({
-    data: byId.get(c.id)!,
-    x: c.x ?? 0,
-    y: c.y ?? 0,
-    width: c.width ?? 0,
-    height: c.height ?? 0,
-  }));
+  const nodes: PlacedNode[] = (result.children ?? [])
+    .filter((c) => byId.has(c.id))
+    .map((c) => ({
+      data: byId.get(c.id)!,
+      x: c.x ?? 0,
+      y: c.y ?? 0,
+      width: c.width ?? 0,
+      height: c.height ?? 0,
+    }));
 
   return {
     nodes,
