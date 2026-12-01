@@ -1,4 +1,13 @@
-import type { GraphQLPullRequest, GraphData, GraphNode, GraphEdge, EdgeReviewStatus } from "./types";
+import type { GraphQLPullRequest, GraphData, GraphNode, GraphEdge, BranchNode, EdgeReviewStatus } from "./types";
+
+function branchNode(name: string, owner: string, repo: string): BranchNode {
+  return {
+    type: "branch",
+    id: `branch-${name}`,
+    name,
+    url: `https://github.com/${owner}/${repo}/tree/${name}`,
+  };
+}
 
 function reviewStatusFromDecision(
   reviewDecision: string | null,
@@ -64,12 +73,7 @@ export function buildDependencyGraph(
     } else {
       const branchId = `branch-${pr.baseRefName}`;
       if (!branchNodes.has(branchId)) {
-        branchNodes.set(branchId, {
-          type: "branch",
-          id: branchId,
-          name: pr.baseRefName,
-          url: `https://github.com/${owner}/${repo}/tree/${pr.baseRefName}`,
-        });
+        branchNodes.set(branchId, branchNode(pr.baseRefName, owner, repo));
       }
       edges.push({
         source: branchId,
@@ -90,10 +94,13 @@ export function buildDependencyGraph(
 // out PRs: Hidden" setting draws, so the PRs a filter kept are laid out on
 // their own rather than faded in place among the ones it dropped.
 //
-// A dependency leaves with either of its ends, which makes a kept PR whose
-// parent was dropped a root of its own rather than something hanging off a PR
-// that is no longer there. The base branches under the kept PRs stay: a chip is
-// small, and a PR still has to say what it is opened against.
+// A dependency leaves with either of its ends. A kept PR whose parent PR was
+// dropped is hung on a chip for the branch it is opened against instead, so it
+// still says what it targets. This matters most for a long-lived branch like
+// `staging`: while a "staging → main" release PR is open, the PRs opened
+// against `staging` are stacked on that release PR, and when a filter drops it
+// (an author filter, say, since a bot usually opens it) they would otherwise
+// lose their base branch and float free at the start of the graph.
 //
 // Keeping nothing would leave an empty page to look at, so a set that matches
 // no PR on the graph gives the graph back whole.
@@ -107,16 +114,35 @@ export function restrictGraphToPRs(
   }
   if (kept.size === 0) return data;
 
-  const branchIds = new Set(
-    data.nodes.filter((n) => n.type === "branch").map((n) => n.id),
-  );
+  const nodeById = new Map(data.nodes.map((n) => [n.id, n]));
+  const branches = new Map<string, GraphNode>();
+  const edges: GraphEdge[] = [];
   for (const edge of data.edges) {
-    if (branchIds.has(edge.source) && kept.has(edge.target)) kept.add(edge.source);
+    if (!kept.has(edge.target)) continue;
+    const source = nodeById.get(edge.source);
+    const target = nodeById.get(edge.target);
+    if (!source || !target || target.type !== "pr") continue;
+
+    if (source.type === "branch") {
+      branches.set(source.id, source);
+      edges.push(edge);
+    } else if (kept.has(source.id)) {
+      edges.push(edge);
+    } else {
+      const branch =
+        nodeById.get(`branch-${target.baseBranch}`) ??
+        branchNode(target.baseBranch, data.owner, data.repo);
+      branches.set(branch.id, branch);
+      edges.push({ ...edge, source: branch.id });
+    }
   }
 
   return {
     ...data,
-    nodes: data.nodes.filter((n) => kept.has(n.id)),
-    edges: data.edges.filter((e) => kept.has(e.source) && kept.has(e.target)),
+    nodes: [
+      ...data.nodes.filter((n) => n.type === "pr" && kept.has(n.id)),
+      ...branches.values(),
+    ],
+    edges,
   };
 }
