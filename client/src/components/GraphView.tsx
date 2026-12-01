@@ -1,7 +1,6 @@
 import { useMemo, useRef, useEffect, useState, useCallback } from "react";
 import { ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { useReducedMotion } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { GraphData, PRNode, Orientation, EdgeFlags, FilteredDisplay } from "../types";
 import { mergeAndCascade, updatePRBranch } from "../github";
@@ -105,7 +104,6 @@ function GraphCanvas({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
-  const reduceMotion = useReducedMotion() ?? false;
   const { setViewport } = useReactFlow();
   const [merging, setMerging] = useState<number | null>(null);
   const [updatingPRs, setUpdatingPRs] = useState<Set<number>>(new Set());
@@ -360,7 +358,7 @@ function GraphCanvas({
         : null,
     [layout],
   );
-  const positions = useAnimatedPositions(targets, reduceMotion);
+  const positions = useAnimatedPositions(targets);
 
   // Everything about a node but its position, so a frame of a move only
   // changes the positions.
@@ -534,10 +532,10 @@ function GraphCanvas({
     const x = (width - viewWidth * scale) / 2 - viewX * scale;
     const y = (height - viewHeight * scale) / 2 - viewY * scale;
     // The first fit is instant: there is nothing on screen to move from.
-    const duration = hasFitted.current && !reduceMotion ? FIT_DURATION_MS : 0;
+    const duration = hasFitted.current ? FIT_DURATION_MS : 0;
     hasFitted.current = true;
     void setViewport({ x, y, zoom: scale }, { duration });
-  }, [viewX, viewY, viewWidth, viewHeight, framedSelection, reduceMotion, setViewport]);
+  }, [viewX, viewY, viewWidth, viewHeight, framedSelection, setViewport]);
 
   return (
     <div

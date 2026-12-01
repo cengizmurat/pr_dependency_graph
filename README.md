@@ -35,7 +35,7 @@ for react-router, and every colour they paint with resolves to the app's own
 theme variables through the `@theme` block in `client/src/index.css`, so the
 components follow the light/dark switch like the rest of the page. Tailwind
 CSS v4 and Motion were added for them; the rest of the app keeps its inline
-styles. Every animation honours `prefers-reduced-motion`.
+styles. Every animation in these components honours `prefers-reduced-motion`.
 
 | Component | Where it is used |
 | --- | --- |
@@ -74,8 +74,8 @@ The graph shows what changed when you are there to see it. A refresh that
 lands while the window does not have focus (the 15-minute refresh in a
 background tab, or a window behind another one) is held back. The next time
 the window gets focus, the new cards appear, the others move, and the cards
-whose state changed pulse. With `prefers-reduced-motion`, the graph changes
-without the animations.
+whose state changed pulse. These animations always run: unlike the Rare UI
+components, the graph does not follow `prefers-reduced-motion`.
 
 ## Folder Churn Counts Commits, Not Lines
 

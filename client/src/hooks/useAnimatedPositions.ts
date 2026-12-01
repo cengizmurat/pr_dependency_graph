@@ -18,7 +18,6 @@ const MOVE_EASE = [0.22, 1, 0.36, 1] as const;
 // middle of a move, the next move starts from wherever the cards are.
 export function useAnimatedPositions(
   targets: ReadonlyMap<string, Point> | null,
-  instant: boolean,
 ): ReadonlyMap<string, Point> {
   const [shown, setShown] = useState<ReadonlyMap<string, Point>>(() => new Map());
   const shownRef = useRef(shown);
@@ -36,7 +35,7 @@ export function useAnimatedPositions(
       const start = from.get(id);
       if (start && (start.x !== to.x || start.y !== to.y)) moving.push([id, start, to]);
     }
-    if (instant || moving.length === 0) {
+    if (moving.length === 0) {
       commit(targets);
       return;
     }
@@ -56,7 +55,7 @@ export function useAnimatedPositions(
       },
     });
     return () => controls.stop();
-  }, [targets, instant]);
+  }, [targets]);
 
   return shown;
 }

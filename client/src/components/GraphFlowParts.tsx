@@ -11,7 +11,7 @@
 
 import { memo, useEffect, useState } from "react";
 import { Handle, Position, getBezierPath, type Node, type NodeProps, type EdgeProps, type Edge } from "@xyflow/react";
-import { motion, useAnimate, useReducedMotion } from "motion/react";
+import { motion, useAnimate } from "motion/react";
 import type { BranchNode, MergeStatus, Orientation, PRNode } from "../types";
 import { COLORS } from "../constants";
 import { bgColor, strokeColor } from "../graphLayout";
@@ -108,12 +108,11 @@ interface FrameProps {
 // the PR (or branch): GraphView handles it as React Flow's onNodeClick, which
 // is also what lets the cards take pointer events at all.
 function NodeFrame({ data, stroke, strokeWidth, fill, pulse = 0, children }: FrameProps) {
-  const reduceMotion = useReducedMotion();
   const [hovered, setHovered] = useState(false);
   const [scope, animateScope] = useAnimate<HTMLDivElement>();
 
   useEffect(() => {
-    if (pulse === 0 || reduceMotion || !scope.current) return;
+    if (pulse === 0 || !scope.current) return;
     const ring = scope.current.querySelector<HTMLElement>("[data-pulse-ring]");
     const controls = [
       animateScope(scope.current, { scale: [1, 1.06, 1] }, { duration: 0.7, ease: "easeInOut", repeat: 1 }),
@@ -136,7 +135,7 @@ function NodeFrame({ data, stroke, strokeWidth, fill, pulse = 0, children }: Fra
 
   return (
     <motion.div
-      initial={reduceMotion ? false : { opacity: 0, scale: 0.9 }}
+      initial={{ opacity: 0, scale: 0.9 }}
       animate={{ opacity: data.dimmed ? UNFOCUSED_OPACITY : 1, scale: 1 }}
       transition={{ opacity: { ...FADE, delay: data.enterDelay }, scale: { ...APPEAR, delay: data.enterDelay } }}
       style={{ width: data.width, height: data.height, position: "relative" }}
@@ -240,7 +239,6 @@ export function DependencyEdgeView({
   targetPosition,
   data,
 }: EdgeProps<DependencyFlowEdge>) {
-  const reduceMotion = useReducedMotion();
   const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
     <motion.path
@@ -250,7 +248,7 @@ export function DependencyEdgeView({
       // React Flow's own stylesheet colours edge paths; the inline style wins.
       style={{ stroke: COLORS.edge, strokeWidth: 2 }}
       markerEnd={`url(#${ARROW_MARKER_ID})`}
-      initial={reduceMotion ? false : { opacity: 0 }}
+      initial={{ opacity: 0 }}
       // A dependency is picked out only when both of its ends are, so the link
       // coming in from a PR that isn't fades back with it.
       animate={{ opacity: data?.dimmed ? UNFOCUSED_OPACITY : 1 }}
