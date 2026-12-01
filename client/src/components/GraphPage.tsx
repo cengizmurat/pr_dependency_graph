@@ -37,7 +37,7 @@ import {
   copyToClipboard,
 } from "../utils";
 import { withoutBotContributions } from "../bots";
-import { buildShareUrl, getFocusPR, withFocusPR } from "../prFocus";
+import { buildShareUrl, getFocusPR, withFocusPR, FOCUS_PR_PARAM } from "../prFocus";
 import { hydrateShortcut, pruneStaleShortcut, SHORTCUT_PARAM } from "../filterShortcuts";
 import type { DateRange } from "../utils";
 import { useGithubToken } from "../hooks/useGithubToken";
@@ -421,6 +421,16 @@ export default function GraphPage() {
   // A shared link carries the PR its stack is about in the `pr` param, which
   // is what the graph frames itself on once the data lands.
   const focusPR = useMemo(() => getFocusPR(searchParams), [searchParams]);
+  // What the reader has asked the graph to show: the filters and the focused
+  // PR, read from the address bar. The graph zooms to fit when this changes,
+  // and leaves the zoom alone when only the PRs do.
+  const graphViewKey = useMemo(() => {
+    const picked = new URLSearchParams();
+    for (const key of [FOCUS_PR_PARAM, "author", "reviewer", "label", "status", "reviewState"]) {
+      for (const value of searchParams.getAll(key)) picked.append(key, value);
+    }
+    return picked.toString();
+  }, [searchParams]);
   const setFocusPR = useCallback(
     (next: number | null) => {
       setSearchParams((prev) => withFocusPR(prev, next), { replace: true });
@@ -1277,6 +1287,8 @@ export default function GraphPage() {
               onFocusPR={setFocusPR}
               highlightPRs={matchedPRs}
               filteredDisplay={filteredDisplay}
+              viewKey={graphViewKey}
+              initialLoading={isFetchingMore}
             />
             <FeatureAnnouncementPopup />
           </>

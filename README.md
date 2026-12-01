@@ -1,6 +1,6 @@
 # PR Dependency Graph
 
-A React application that visualizes pull request dependency graphs for GitHub repositories. It detects stacked PRs (where one PR's base branch is another PR's head branch) and renders an interactive D3.js directed acyclic graph.
+A React application that visualizes pull request dependency graphs for GitHub repositories. It detects stacked PRs (where one PR's base branch is another PR's head branch) and draws them as an interactive directed acyclic graph with React Flow.
 
 ![Example](./example.svg)
 
@@ -35,7 +35,7 @@ for react-router, and every colour they paint with resolves to the app's own
 theme variables through the `@theme` block in `client/src/index.css`, so the
 components follow the light/dark switch like the rest of the page. Tailwind
 CSS v4 and Motion were added for them; the rest of the app keeps its inline
-styles. Every animation honours `prefers-reduced-motion`.
+styles. Every animation in these components honours `prefers-reduced-motion`.
 
 | Component | Where it is used |
 | --- | --- |
@@ -57,8 +57,36 @@ returning users see each unread one once, as a popup.
 3. The app fetches all open PRs directly from the GitHub GraphQL API.
 4. Stacked PR dependencies are detected: if PR-B's base branch matches PR-A's head branch, PR-B depends on PR-A.
 5. PRs belonging to a native GitHub stack also carry their stack membership, read from the `stack` and `stackEntry` fields on the GraphQL `PullRequest` type. A stack badge on the card shows the PR's layer, e.g. `2/3`. GitHub rejects the update-branch endpoint for a stacked PR — a stack is rebased as a whole, and only the PR's own "Rebase Stack" button or `gh stack rebase` can ask for that — so the update badge opens the pull request instead. Repositories without GitHub's stacked pull requests are unaffected: the fields are dropped from the query and the branch heuristic above still applies.
-6. An interactive force-directed graph is rendered with clickable PR nodes.
+6. The graph is laid out by elkjs and drawn with React Flow, with clickable PR nodes. See [How the Graph Is Drawn](#how-the-graph-is-drawn).
 7. Teams asked for a review show on the card next to the people. A PR that asks a team counts as asking each member of it, so the reviewer filter and the "Requested reviews" shortcut find it for them. To count only the people asked by name, set "Team review requests" to "Ignored" in Settings. Reading teams needs the `read:org` scope: the sign-in asks for it, and a personal access token needs it too. Without it the teams are left out and everything else still works. If you signed in before this change, sign out and in again to grant it.
+
+## How the Graph Is Drawn
+
+Three libraries share the work:
+
+| Library | What it does |
+| --- | --- |
+| [React Flow](https://reactflow.dev) (`@xyflow/react`) | The canvas: pan, zoom, and the PR cards and branch chips as custom nodes. A card is read-only: a click opens the PR, and a drag anywhere, cards included, pans the view. |
+| [elkjs](https://github.com/kieler/elkjs) | Places the nodes, with ELK's layered algorithm. The order of the stacks (freshest first) is still decided by the app; ELK is told to keep it and only decides the coordinates. It runs in a web worker, loaded the first time a graph is drawn. |
+| [Motion](https://motion.dev) | Animates the nodes, slowly enough to follow. A new stack grows from its base: the PR opened against the base branch first, then each PR stacked on it. Cards glide to their new place when the layout changes, and fade back and forth with the filters. |
+
+The graph shows what changed when you are there to see it. A refresh that
+lands while the window does not have focus (the 15-minute refresh in a
+background tab, or a window behind another one) is held back until the window
+gets focus. Then it plays in steps:
+
+1. The cards about to change state (draft or ready, a new review state, a
+   conflict, falling behind) or to leave the graph glow for 3 seconds.
+2. The cards that leave fade out.
+3. The rest moves to its new place, the changed cards take their new state,
+   and new cards grow in, stack by stack.
+
+A refresh never changes the zoom or the position you chose. The view zooms to
+fit only on the first load, and when you change the filters, the focused PR,
+the orientation or the filtered-out setting.
+
+These animations always run: unlike the Rare UI components, the graph does
+not follow `prefers-reduced-motion`.
 
 ## Folder Churn Counts Commits, Not Lines
 

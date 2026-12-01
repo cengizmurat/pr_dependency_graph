@@ -1,5 +1,5 @@
-import type { GraphData, GraphNode, PRNode, PRLabel, Orientation, LayoutNode, FlatEdge, EdgeFlags } from "./types";
-import { PR_WIDTH, PR_HEIGHT, BRANCH_WIDTH, BRANCH_HEIGHT, SPACING, COLORS } from "./constants";
+import type { GraphData, GraphNode, PRNode, PRLabel, LayoutNode, EdgeFlags } from "./types";
+import { PR_WIDTH, BRANCH_WIDTH, BRANCH_HEIGHT, COLORS } from "./constants";
 import { isPR } from "./utils";
 
 const PR_BASE_HEIGHT = 95;
@@ -109,8 +109,6 @@ export function buildTrees(data: GraphData): {
     return {
       node: {
         data: nodeData,
-        x: 0,
-        y: 0,
         children: children.map((c) => c.node),
       },
       recency: Math.max(stateChangeTime(nodeData), ...children.map((c) => c.recency)),
@@ -126,85 +124,10 @@ export function buildTrees(data: GraphData): {
   return { roots: rankedRoots.map((r) => r.node), edgeFlagsMap };
 }
 
-export function layoutTree(
-  root: LayoutNode,
-  startSecondary: number,
-  orientation: Orientation,
-): number {
-  const { depth: depthSpacing, sibling: siblingSpacing } = SPACING[orientation];
-  const isH = orientation === "horizontal";
-  const siblingGap = siblingSpacing - (isH ? PR_HEIGHT : PR_WIDTH);
-  const depthGap = depthSpacing - (isH ? PR_WIDTH : PR_HEIGHT);
-
-  const levelOrigin: number[] = [];
-  if (!isH) {
-    const levelMaxH: number[] = [];
-    const collectLevelMax = (node: LayoutNode, depth: number) => {
-      const h = nodeHeight(node.data);
-      levelMaxH[depth] = Math.max(levelMaxH[depth] ?? 0, h);
-      for (const c of node.children) collectLevelMax(c, depth + 1);
-    };
-    collectLevelMax(root, 0);
-    let yCursor = 0;
-    for (let i = 0; i < levelMaxH.length; i++) {
-      yCursor += levelMaxH[i] / 2;
-      levelOrigin[i] = yCursor;
-      yCursor += levelMaxH[i] / 2 + depthGap;
-    }
-  }
-
-  const assignDepth = (node: LayoutNode, depth: number) => {
-    if (isH) node.x = depth * depthSpacing;
-    else node.y = levelOrigin[depth] ?? depth * depthSpacing;
-    for (const child of node.children) assignDepth(child, depth + 1);
-  };
-  assignDepth(root, 0);
-
-  let current = startSecondary;
-  const assignSecondary = (node: LayoutNode) => {
-    if (node.children.length === 0) {
-      const size = isH ? nodeHeight(node.data) : nodeWidth(node.data);
-      current += size / 2;
-      if (isH) node.y = current;
-      else node.x = current;
-      current += size / 2 + siblingGap;
-      return;
-    }
-    for (const child of node.children) assignSecondary(child);
-    const first = isH ? node.children[0].y : node.children[0].x;
-    const last = isH
-      ? node.children[node.children.length - 1].y
-      : node.children[node.children.length - 1].x;
-    if (isH) node.y = (first + last) / 2;
-    else node.x = (first + last) / 2;
-  };
-  assignSecondary(root);
-
-  return current;
-}
-
+// Depth-first, so a stack's PRs come out together and in the order
+// buildTrees ranked them.
 export function flattenTree(node: LayoutNode): LayoutNode[] {
   return [node, ...node.children.flatMap(flattenTree)];
-}
-
-export function flattenEdges(
-  node: LayoutNode,
-  edgeFlagsMap: Map<string, EdgeFlags>,
-): FlatEdge[] {
-  const edges: FlatEdge[] = [];
-  for (const child of node.children) {
-    const key = `${node.data.id}->${child.data.id}`;
-    const flags = edgeFlagsMap.get(key);
-    edges.push({
-      source: node,
-      target: child,
-      hasConflict: flags?.hasConflict ?? false,
-      isMergeable: flags?.isMergeable ?? false,
-      reviewStatus: flags?.reviewStatus ?? null,
-    });
-    edges.push(...flattenEdges(child, edgeFlagsMap));
-  }
-  return edges;
 }
 
 export function nodeWidth(d: GraphNode) {
@@ -213,23 +136,6 @@ export function nodeWidth(d: GraphNode) {
 
 export function nodeHeight(d: GraphNode) {
   return isPR(d) ? estimatePRHeight(d) : BRANCH_HEIGHT;
-}
-
-export function edgePath(e: FlatEdge, orientation: Orientation): string {
-  if (orientation === "horizontal") {
-    const sx = e.target.x - nodeWidth(e.target.data) / 2;
-    const sy = e.target.y;
-    const tx = e.source.x + nodeWidth(e.source.data) / 2;
-    const ty = e.source.y;
-    const mx = (sx + tx) / 2;
-    return `M${sx},${sy} C${mx},${sy} ${mx},${ty} ${tx},${ty}`;
-  }
-  const sx = e.target.x;
-  const sy = e.target.y - nodeHeight(e.target.data) / 2;
-  const tx = e.source.x;
-  const ty = e.source.y + nodeHeight(e.source.data) / 2;
-  const my = (sy + ty) / 2;
-  return `M${sx},${sy} C${sx},${my} ${tx},${my} ${tx},${ty}`;
 }
 
 export function strokeColor(d: GraphNode): string {
