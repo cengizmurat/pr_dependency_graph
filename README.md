@@ -68,14 +68,25 @@ Three libraries share the work:
 | --- | --- |
 | [React Flow](https://reactflow.dev) (`@xyflow/react`) | The canvas: pan, zoom, and the PR cards and branch chips as custom nodes. A card is read-only: a click opens the PR, and a drag anywhere, cards included, pans the view. |
 | [elkjs](https://github.com/kieler/elkjs) | Places the nodes, with ELK's layered algorithm. The order of the stacks (freshest first) is still decided by the app; ELK is told to keep it and only decides the coordinates. It runs in a web worker, loaded the first time a graph is drawn. |
-| [Motion](https://motion.dev) | Animates the nodes. A card fades in when it appears, glides to its new place when the layout changes, fades back and forth with the filters, and pulses when its state changed: it went to draft or ready, got a new review state, a conflict, or fell behind its base branch. |
+| [Motion](https://motion.dev) | Animates the nodes, slowly enough to follow. A new stack grows from its base: the PR opened against the base branch first, then each PR stacked on it. Cards glide to their new place when the layout changes, and fade back and forth with the filters. |
 
 The graph shows what changed when you are there to see it. A refresh that
 lands while the window does not have focus (the 15-minute refresh in a
-background tab, or a window behind another one) is held back. The next time
-the window gets focus, the new cards appear, the others move, and the cards
-whose state changed pulse. These animations always run: unlike the Rare UI
-components, the graph does not follow `prefers-reduced-motion`.
+background tab, or a window behind another one) is held back until the window
+gets focus. Then it plays in steps:
+
+1. The cards about to change state (draft or ready, a new review state, a
+   conflict, falling behind) or to leave the graph glow for 3 seconds.
+2. The cards that leave fade out.
+3. The rest moves to its new place, the changed cards take their new state,
+   and new cards grow in, stack by stack.
+
+A refresh never changes the zoom or the position you chose. The view zooms to
+fit only on the first load, and when you change the filters, the focused PR,
+the orientation or the filtered-out setting.
+
+These animations always run: unlike the Rare UI components, the graph does
+not follow `prefers-reduced-motion`.
 
 ## Folder Churn Counts Commits, Not Lines
 

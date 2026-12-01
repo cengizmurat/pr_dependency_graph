@@ -9,9 +9,9 @@ import { collectFocusIds } from "../prFocus";
 import { restrictGraphToPRs } from "../graph";
 import { COLORS } from "../constants";
 import { layoutGraph, type GraphLayout } from "../elkLayout";
-import { prVisibleState, stateChanged, type PRVisibleState } from "../nodeState";
 import { useWatchedValue } from "../hooks/useWatchedValue";
-import { useAnimatedPositions, type Point } from "../hooks/useAnimatedPositions";
+import { useAnimatedPositions, MOVE_DURATION_S, type Point } from "../hooks/useAnimatedPositions";
+import { useStagedUpdate } from "../hooks/useStagedUpdate";
 import {
   nodeTypes,
   edgeTypes,
@@ -38,15 +38,16 @@ const MAX_ZOOM = 3;
 // Space kept between the framed area and the edge of the screen, in pixels.
 const FIT_PADDING = 40;
 
-const FIT_DURATION_MS = 500;
+const FIT_DURATION_MS = 800;
 
-// When a whole graph appears at once, its cards fade in one after the other,
-// this many seconds apart, up to the cap.
-const ENTER_STAGGER_S = 0.02;
-const ENTER_STAGGER_MAX_S = 0.4;
-// A card joining a graph that is already on screen waits for the cards around
-// it to start moving out of its way.
-const ENTER_LATE_DELAY_S = 0.15;
+// A new stack comes in from the bottom up: the PR opened against the base
+// branch first, then each PR stacked on it this many seconds after the one
+// below it.
+const STACK_STEP_S = 0.45;
+// New stacks start one after the other, this many seconds apart, up to the
+// cap, so a whole graph appearing at once comes in as a wave.
+const STACK_STAGGER_S = 0.12;
+const STACK_STAGGER_MAX_S = 1.5;
 
 // The edge flags of each PR — those of the dependency coming into it — when
 // they say something (a conflict, or ready to merge).
@@ -76,6 +77,13 @@ interface Props {
   // on its own. Nothing here touches a focused stack — the graph around it is
   // context and stays drawn either way.
   filteredDisplay?: FilteredDisplay;
+  // Names what the reader has asked to see — the toolbar filters and the
+  // focused PR. The view zooms to fit when it changes, and never because the
+  // PRs themselves changed: an automatic refresh leaves the zoom alone.
+  viewKey?: string;
+  // True while the first load is still streaming pages in. Until it ends, the
+  // view keeps fitting the graph as it grows.
+  initialLoading?: boolean;
 }
 
 export default function GraphView(props: Props) {
@@ -101,6 +109,8 @@ function GraphCanvas({
   onFocusPR,
   highlightPRs = null,
   filteredDisplay = "fade",
+  viewKey = "",
+  initialLoading = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -111,7 +121,12 @@ function GraphCanvas({
   // The PRs as the reader last saw them. A refresh that lands while the
   // window doesn't have focus waits for it, so the cards that appear, move or
   // change state are animated when the reader is back to see it.
-  const watchedData = useWatchedValue(data);
+  //
+  // Then the refresh is played in steps: the cards about to change or leave
+  // glow first, the leaving ones fade out, and only then does the graph move
+  // to its new state. See useStagedUpdate.
+  const staged = useStagedUpdate(useWatchedValue(data));
+  const watchedData = staged.data;
   // The graph that actually gets drawn. Normally the whole of it: the filters
   // pick PRs out, they don't decide who is on the graph. With the setting on
   // "hide" they do decide, and the PRs they leave out come off before the
@@ -287,13 +302,16 @@ function GraphCanvas({
 
   // ELK works asynchronously (in a worker), so the layout is state: the graph
   // on screen stays as it is until the next layout is ready, then moves to it.
-  const [layout, setLayout] = useState<GraphLayout | null>(null);
-  // Bumped once per state change of a PR: the card pulses on each new value.
-  const [pulses, setPulses] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // It remembers what it was laid out from, so the view only fits a layout
+  // that is up to date.
+  const [laidOut, setLaidOut] = useState<{
+    graph: GraphLayout;
+    source: GraphData;
+    orientation: Orientation;
+  } | null>(null);
+  const layout = laidOut?.graph ?? null;
   // Delays for the cards that are new in the current layout.
   const [enterDelays, setEnterDelays] = useState<ReadonlyMap<string, number>>(() => new Map());
-  // What each PR card showed in the previous layout, to tell what changed.
-  const lastStates = useRef<Map<string, PRVisibleState>>(new Map());
   const lastIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -302,46 +320,34 @@ function GraphCanvas({
       .then((next) => {
         if (cancelled) return;
 
-        const flags = mergeFlagsByNode(next);
-        const states = new Map<string, PRVisibleState>();
-        const changed: string[] = [];
-        for (const n of next.nodes) {
-          if (!isPR(n.data)) continue;
-          const state = prVisibleState(n.data, flags.get(n.data.id));
-          const before = lastStates.current.get(n.data.id);
-          if (before && stateChanged(before, state)) changed.push(n.data.id);
-          states.set(n.data.id, state);
-        }
-        // A PR that leaves the graph (filtered out with the setting on
-        // "hide") keeps what it showed, so it isn't taken for new on return.
-        for (const [id, state] of lastStates.current) {
-          if (!states.has(id)) states.set(id, state);
-        }
-        lastStates.current = states;
-
-        const firstLayout = lastIds.current.size === 0;
+        // A new card waits for the card it is stacked on, when that one is
+        // new too, so a stack grows from its base. The first new card of
+        // each stack starts the wave; on a graph already on screen it waits
+        // for the other cards to start making room.
+        const seen = lastIds.current;
+        const firstLayout = seen.size === 0;
+        const base = firstLayout ? 0 : MOVE_DURATION_S / 2;
+        const parentOf = new Map(next.edges.map((e) => [e.child, e.parent]));
         const delays = new Map<string, number>();
-        let index = 0;
+        let stacks = 0;
+        const delayOf = (id: string): number => {
+          const known = delays.get(id);
+          if (known !== undefined) return known;
+          const parent = parentOf.get(id);
+          const delay =
+            parent !== undefined && !seen.has(parent)
+              ? delayOf(parent) + STACK_STEP_S
+              : base + Math.min(stacks++ * STACK_STAGGER_S, STACK_STAGGER_MAX_S);
+          delays.set(id, delay);
+          return delay;
+        };
         for (const n of next.nodes) {
-          if (lastIds.current.has(n.data.id)) continue;
-          delays.set(
-            n.data.id,
-            firstLayout
-              ? Math.min(index++ * ENTER_STAGGER_S, ENTER_STAGGER_MAX_S)
-              : ENTER_LATE_DELAY_S,
-          );
+          if (!seen.has(n.data.id)) delayOf(n.data.id);
         }
         lastIds.current = new Set(next.nodes.map((n) => n.data.id));
 
-        if (changed.length > 0) {
-          setPulses((prev) => {
-            const bumped = new Map(prev);
-            for (const id of changed) bumped.set(id, (bumped.get(id) ?? 0) + 1);
-            return bumped;
-          });
-        }
         setEnterDelays(delays);
-        setLayout(next);
+        setLaidOut({ graph: next, source: shownData, orientation });
       })
       .catch((err: unknown) => {
         if (!cancelled) console.error("Graph layout failed", err);
@@ -370,6 +376,8 @@ function GraphCanvas({
       const common = {
         dimmed: !!highlightIds && !highlightIds.has(n.data.id),
         enterDelay: enterDelays.get(n.data.id) ?? 0,
+        attention: staged.attention.has(n.data.id),
+        exiting: staged.exiting.has(n.data.id),
         orientation,
         width: n.width,
         height: n.height,
@@ -379,6 +387,11 @@ function GraphCanvas({
         position: { x: n.x, y: n.y },
         width: n.width,
         height: n.height,
+        // The size is known from the layout. Passing it as measured too keeps
+        // React Flow from dropping it each time a node object is replaced — on
+        // every frame of a move — and hiding the edges until it measures the
+        // cards again.
+        measured: { width: n.width, height: n.height },
       };
       if (isPR(n.data)) {
         const f = flags.get(n.data.id);
@@ -389,7 +402,6 @@ function GraphCanvas({
             ...common,
             pr: n.data,
             mergeStatus: f ? { hasConflict: f.hasConflict, isMergeable: f.isMergeable } : undefined,
-            pulse: pulses.get(n.data.id) ?? 0,
             isMerging: merging === n.data.number,
             isUpdating: updatingPRs.has(n.data.number),
             isCurrentlyUpdating: currentlyUpdating === n.data.number,
@@ -411,8 +423,9 @@ function GraphCanvas({
     layout,
     highlightIds,
     enterDelays,
+    staged.attention,
+    staged.exiting,
     orientation,
-    pulses,
     merging,
     updatingPRs,
     currentlyUpdating,
@@ -442,9 +455,11 @@ function GraphCanvas({
         data: {
           dimmed:
             !!highlightIds && !(highlightIds.has(e.parent) && highlightIds.has(e.child)),
+          enterDelay: Math.max(enterDelays.get(e.child) ?? 0, enterDelays.get(e.parent) ?? 0),
+          exiting: staged.exiting.has(e.child) || staged.exiting.has(e.parent),
         },
       })),
-    [layout, highlightIds],
+    [layout, highlightIds, enterDelays, staged.exiting],
   );
 
   // The area the view frames: whatever is picked out — a focused stack, the
@@ -501,41 +516,52 @@ function GraphCanvas({
     };
   }, [layout, highlightIds]);
 
-  // Depending on the four numbers rather than the object keeps the view still
-  // across a refresh that leaves the layout where it was, so the graph doesn't
-  // jump back to the fitted view under a panned/zoomed reader.
-  const viewX = viewBox?.x;
-  const viewY = viewBox?.y;
-  const viewWidth = viewBox?.width;
-  const viewHeight = viewBox?.height;
-  const hasFitted = useRef(false);
+  // When the view zooms to fit. Only when the reader asks for something new
+  // to look at — on the first layout, while the first load streams in, and
+  // when the filters, the focused PR, the orientation or the filtered-out
+  // setting change. An automatic refresh never moves the view: cards appear,
+  // move and leave under a reader who keeps the zoom and position they chose.
+  const fitKey = `${viewKey}|${focusPR}|${orientation}|${filteredDisplay}`;
+  const fitted = useRef<{ key: string | null; loadDone: boolean }>({
+    key: null,
+    loadDone: false,
+  });
 
   useEffect(() => {
     const container = containerRef.current;
-    if (
-      !container ||
-      viewX === undefined ||
-      viewY === undefined ||
-      !viewWidth ||
-      !viewHeight
-    ) {
-      return;
-    }
+    if (!container || !laidOut || !viewBox) return;
+    // Wait for the layout of what is asked for: after a change of filter set
+    // to hide, or of orientation, the layout on screen is still the old one.
+    if (laidOut.source !== shownData || laidOut.orientation !== orientation) return;
+
+    const asked = fitted.current.key !== fitKey;
+    const loading = !fitted.current.loadDone;
+    if (!asked && !loading) return;
+
     const width = container.clientWidth;
     const height = container.clientHeight;
-    const scaleX = (width - FIT_PADDING * 2) / viewWidth;
-    const scaleY = (height - FIT_PADDING * 2) / viewHeight;
+    const scaleX = (width - FIT_PADDING * 2) / viewBox.width;
+    const scaleY = (height - FIT_PADDING * 2) / viewBox.height;
     const scale = Math.max(
       MIN_ZOOM,
       Math.min(scaleX, scaleY, framedSelection ? MAX_HIGHLIGHT_SCALE : MAX_ZOOM),
     );
-    const x = (width - viewWidth * scale) / 2 - viewX * scale;
-    const y = (height - viewHeight * scale) / 2 - viewY * scale;
+    const x = (width - viewBox.width * scale) / 2 - viewBox.x * scale;
+    const y = (height - viewBox.height * scale) / 2 - viewBox.y * scale;
     // The first fit is instant: there is nothing on screen to move from.
-    const duration = hasFitted.current ? FIT_DURATION_MS : 0;
-    hasFitted.current = true;
+    const duration = fitted.current.key === null ? 0 : FIT_DURATION_MS;
+    fitted.current = { key: fitKey, loadDone: !initialLoading };
     void setViewport({ x, y, zoom: scale }, { duration });
-  }, [viewX, viewY, viewWidth, viewHeight, framedSelection, setViewport]);
+  }, [
+    laidOut,
+    viewBox,
+    framedSelection,
+    shownData,
+    orientation,
+    fitKey,
+    initialLoading,
+    setViewport,
+  ]);
 
   return (
     <div

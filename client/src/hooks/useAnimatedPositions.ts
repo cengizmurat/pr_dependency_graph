@@ -6,7 +6,8 @@ export interface Point {
   y: number;
 }
 
-const MOVE_DURATION_S = 0.6;
+// Long enough to follow a card to its new place.
+export const MOVE_DURATION_S = 1.2;
 const MOVE_EASE = [0.22, 1, 0.36, 1] as const;
 
 // Node positions that glide to a new layout rather than jump to it.

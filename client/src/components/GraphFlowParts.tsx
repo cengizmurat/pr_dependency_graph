@@ -2,16 +2,18 @@
 //
 // A node is the card's frame — background and review-state border — with the
 // PR card (or the branch chip) inside. Motion animates it:
-//   · fading in when it appears on the graph,
-//   · fading back and forth as filters or a focused stack pick PRs out,
-//   · a pulse when its state changed since the reader last saw it (moving to
-//     draft or ready, a new review state, a conflict, falling behind).
+//   · appearing: it grows out from the card it is stacked on, slowly enough to
+//     be seen, and a stack comes in one layer after the other (GraphView sets
+//     the delays);
+//   · fading back and forth as filters or a focused stack pick PRs out;
+//   · glowing for a few seconds before its state changes or it leaves the
+//     graph, then fading out if it leaves (useStagedUpdate sets the steps).
 // Moving to a new place is animated by GraphView itself (useAnimatedPositions),
 // so the edges follow the cards.
 
-import { memo, useEffect, useState } from "react";
+import { memo, useState } from "react";
 import { Handle, Position, getBezierPath, type Node, type NodeProps, type EdgeProps, type Edge } from "@xyflow/react";
-import { motion, useAnimate } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { BranchNode, MergeStatus, Orientation, PRNode } from "../types";
 import { COLORS } from "../constants";
 import { bgColor, strokeColor } from "../graphLayout";
@@ -26,14 +28,24 @@ export const UNFOCUSED_OPACITY = 0.18;
 
 export const ARROW_MARKER_ID = "pr-graph-arrowhead";
 
-const FADE = { duration: 0.25 };
-const APPEAR = { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const };
+const FADE = { duration: 0.4 };
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+// How long a card takes to appear, and its edge after it.
+export const APPEAR_S = 1.1;
+// How far a new card starts back towards the card it is stacked on.
+const APPEAR_OFFSET_PX = 90;
+// One beat of the glow; it repeats until the change happens.
+const GLOW_BEAT_S = 1;
+const GLOW_COLOR = COLORS.hover;
 
 interface CommonData extends Record<string, unknown> {
   dimmed: boolean;
-  // Seconds to wait before fading in, so a graph appearing at once comes in
-  // as a short wave rather than all in one frame.
+  // Seconds to wait before appearing, so a stack comes in layer by layer.
   enterDelay: number;
+  // About to change state or leave the graph: the card glows.
+  attention: boolean;
+  // Leaving the graph: the card fades out.
+  exiting: boolean;
   orientation: Orientation;
   width: number;
   height: number;
@@ -42,9 +54,6 @@ interface CommonData extends Record<string, unknown> {
 export interface PRFlowData extends CommonData {
   pr: PRNode;
   mergeStatus?: MergeStatus;
-  // Goes up by one each time the PR's state changes; each new value pulses
-  // the card once.
-  pulse: number;
   isMerging: boolean;
   isUpdating: boolean;
   isCurrentlyUpdating: boolean;
@@ -63,6 +72,10 @@ export type GraphFlowNode = PRFlowNode | BranchFlowNode;
 
 export interface DependencyEdgeData extends Record<string, unknown> {
   dimmed: boolean;
+  // Seconds to wait before appearing: the edge comes in with the PR it leads
+  // from.
+  enterDelay: number;
+  exiting: boolean;
 }
 export type DependencyFlowEdge = Edge<DependencyEdgeData, "dependency">;
 
@@ -100,79 +113,81 @@ interface FrameProps {
   stroke: string;
   strokeWidth: number;
   fill: string;
-  pulse?: number;
   children: React.ReactNode;
 }
 
 // The card's outline and background, and the animations on it. A click opens
 // the PR (or branch): GraphView handles it as React Flow's onNodeClick, which
 // is also what lets the cards take pointer events at all.
-function NodeFrame({ data, stroke, strokeWidth, fill, pulse = 0, children }: FrameProps) {
+//
+// Two layers, so each animation keeps its own timing: the outer one appears
+// (once, after its delay), the inner one fades with the filters and fades out
+// when the card leaves (at once, whenever they change).
+function NodeFrame({ data, stroke, strokeWidth, fill, children }: FrameProps) {
   const [hovered, setHovered] = useState(false);
-  const [scope, animateScope] = useAnimate<HTMLDivElement>();
-
-  useEffect(() => {
-    if (pulse === 0 || !scope.current) return;
-    const ring = scope.current.querySelector<HTMLElement>("[data-pulse-ring]");
-    const controls = [
-      animateScope(scope.current, { scale: [1, 1.06, 1] }, { duration: 0.7, ease: "easeInOut", repeat: 1 }),
-    ];
-    if (ring) {
-      controls.push(
-        animateScope(
-          ring,
-          { opacity: [0.9, 0], scale: [1, 1.14] },
-          { duration: 0.9, ease: "easeOut", repeat: 2 },
-        ),
-      );
-    }
-    return () => controls.forEach((c) => c.stop());
-    // Only a new pulse value starts the animation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pulse]);
-
   const outlineColor = hovered ? COLORS.hover : stroke;
+  const offset =
+    data.orientation === "horizontal"
+      ? { x: -APPEAR_OFFSET_PX, y: 0 }
+      : { x: 0, y: -APPEAR_OFFSET_PX };
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: data.dimmed ? UNFOCUSED_OPACITY : 1, scale: 1 }}
-      transition={{ opacity: { ...FADE, delay: data.enterDelay }, scale: { ...APPEAR, delay: data.enterDelay } }}
+      initial={{ opacity: 0, scale: 0.6, ...offset }}
+      animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
+      transition={{ duration: APPEAR_S, ease: EASE_OUT, delay: data.enterDelay }}
       style={{ width: data.width, height: data.height, position: "relative" }}
     >
-      <div
-        ref={scope}
-        title="Open PR"
-        style={{
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          borderRadius: 8,
-          background: fill,
-          // An outline pulled half its width inwards sits on the card's edge,
-          // like the SVG stroke the cards used to have.
-          outline: `${strokeWidth}px solid ${outlineColor}`,
-          outlineOffset: -strokeWidth / 2,
-          transition: "outline-color 400ms ease, outline-width 400ms ease",
-          cursor: "pointer",
+      <motion.div
+        animate={{
+          opacity: data.exiting ? 0 : data.dimmed ? UNFOCUSED_OPACITY : 1,
+          scale: data.exiting ? 0.8 : 1,
         }}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        transition={FADE}
+        style={{ position: "relative", width: "100%", height: "100%" }}
       >
+        <AnimatePresence>
+          {data.attention && (
+            <motion.div
+              key="glow"
+              aria-hidden
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0.3, 1, 0.3], scale: [1, 1.05, 1] }}
+              exit={{ opacity: 0, transition: { duration: 0.3 } }}
+              transition={{ duration: GLOW_BEAT_S, ease: "easeInOut", repeat: Infinity }}
+              style={{
+                position: "absolute",
+                inset: -8,
+                borderRadius: 14,
+                border: `3px solid ${GLOW_COLOR}`,
+                boxShadow: `0 0 28px 10px ${GLOW_COLOR}`,
+                pointerEvents: "none",
+              }}
+            />
+          )}
+        </AnimatePresence>
         <div
-          data-pulse-ring=""
-          aria-hidden
+          title="Open PR"
           style={{
-            position: "absolute",
-            inset: -strokeWidth / 2,
-            borderRadius: 10,
-            border: `3px solid ${stroke}`,
-            opacity: 0,
-            pointerEvents: "none",
+            position: "relative",
+            width: "100%",
+            height: "100%",
+            borderRadius: 8,
+            background: fill,
+            // An outline pulled half its width inwards sits on the card's edge,
+            // like the SVG stroke the cards used to have.
+            outline: `${strokeWidth}px solid ${outlineColor}`,
+            outlineOffset: -strokeWidth / 2,
+            transition:
+              "outline-color 900ms ease, outline-width 900ms ease, background-color 900ms ease",
+            cursor: "pointer",
           }}
-        />
-        {children}
-      </div>
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+        >
+          {children}
+        </div>
+      </motion.div>
     </motion.div>
   );
 }
@@ -196,7 +211,6 @@ export const PRFlowNodeView = memo(function PRFlowNodeView({ data }: NodeProps<P
         // them would emphasise none of them.
         strokeWidth={reviewState !== "none" ? 5 : 1.5}
         fill={bgColor(pr)}
-        pulse={data.pulse}
       >
         <PRCardMemo
           pr={pr}
@@ -241,19 +255,27 @@ export function DependencyEdgeView({
 }: EdgeProps<DependencyFlowEdge>) {
   const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
-    <motion.path
-      className="react-flow__edge-path"
-      d={path}
-      fill="none"
-      // React Flow's own stylesheet colours edge paths; the inline style wins.
-      style={{ stroke: COLORS.edge, strokeWidth: 2 }}
-      markerEnd={`url(#${ARROW_MARKER_ID})`}
+    // As with the cards: the group appears once, after its delay; the path
+    // fades with the filters and fades out with a card that leaves.
+    <motion.g
       initial={{ opacity: 0 }}
-      // A dependency is picked out only when both of its ends are, so the link
-      // coming in from a PR that isn't fades back with it.
-      animate={{ opacity: data?.dimmed ? UNFOCUSED_OPACITY : 1 }}
-      transition={FADE}
-    />
+      animate={{ opacity: 1 }}
+      transition={{ duration: APPEAR_S, ease: EASE_OUT, delay: data?.enterDelay ?? 0 }}
+    >
+      <motion.path
+        className="react-flow__edge-path"
+        d={path}
+        fill="none"
+        // React Flow's own stylesheet colours edge paths; the inline style wins.
+        style={{ stroke: COLORS.edge, strokeWidth: 2 }}
+        markerEnd={`url(#${ARROW_MARKER_ID})`}
+        initial={false}
+        // A dependency is picked out only when both of its ends are, so the
+        // link coming in from a PR that isn't fades back with it.
+        animate={{ opacity: data?.exiting ? 0 : data?.dimmed ? UNFOCUSED_OPACITY : 1 }}
+        transition={FADE}
+      />
+    </motion.g>
   );
 }
 
