@@ -5,9 +5,12 @@ import { prVisibleState, stateChanged, type PRVisibleState } from "../nodeState"
 
 // How long the cards about to change or leave glow before the change happens.
 export const ATTENTION_MS = 3000;
-// How long a card that leaves the graph takes to fade out, after its glow and
-// before the rest of the graph moves into the space it left.
-export const EXIT_MS = 900;
+// A card that leaves the graph, after its glow, fades out over EXIT_FADE_MS.
+// Its place then stays empty for EMPTY_HOLD_MS, so the reader sees the gap,
+// before the other cards slide into it (MOVE_DURATION_S, in
+// useAnimatedPositions). The three together take about three seconds.
+export const EXIT_FADE_MS = 1000;
+export const EMPTY_HOLD_MS = 600;
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
@@ -36,7 +39,7 @@ export interface StagedUpdate {
   // reader sees where to look before it happens.
   attention: ReadonlySet<string>;
   // Cards fading out, after their glow, because the new data no longer has
-  // them.
+  // them. They stay on the graph, invisible, while their place is empty.
   exiting: ReadonlySet<string>;
 }
 
@@ -44,9 +47,9 @@ export interface StagedUpdate {
 // of all at once:
 //   1. the cards whose state is about to change, and the cards about to leave
 //      the graph, glow for ATTENTION_MS;
-//   2. the cards that leave fade out;
-//   3. the new graph goes on screen: cards move to their new places, changed
-//      cards take their new state, new cards fade in.
+//   2. the cards that leave fade out, and their places stay empty a moment;
+//   3. the new graph goes on screen: the other cards slide into the empty
+//      places, changed cards take their new state, new cards fade in.
 // A version that changes nothing visible on a card that is already there (only
 // new PRs, or details filling in) skips straight to step 3. A version that
 // arrives in the middle of the steps starts them again, from the graph that is
@@ -94,7 +97,7 @@ export function useStagedUpdate(next: GraphData): StagedUpdate {
       }
       setAttention(NO_IDS);
       setExiting(new Set(leaving));
-      exitTimer = setTimeout(commit, EXIT_MS);
+      exitTimer = setTimeout(commit, EXIT_FADE_MS + EMPTY_HOLD_MS);
     }, ATTENTION_MS);
 
     return () => {

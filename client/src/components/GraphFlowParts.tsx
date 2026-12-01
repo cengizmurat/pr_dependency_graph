@@ -18,6 +18,7 @@ import type { BranchNode, MergeStatus, Orientation, PRNode } from "../types";
 import { COLORS } from "../constants";
 import { bgColor, strokeColor } from "../graphLayout";
 import { prReviewState, PR_REVIEW_STATE_COLOR } from "../reviewState";
+import { EXIT_FADE_MS } from "../hooks/useStagedUpdate";
 import PRCard from "./PRCard";
 import BranchCard from "./BranchCard";
 
@@ -29,6 +30,8 @@ export const UNFOCUSED_OPACITY = 0.18;
 export const ARROW_MARKER_ID = "pr-graph-arrowhead";
 
 const FADE = { duration: 0.4 };
+// A card leaving the graph fades out slowly enough to watch it go.
+const EXIT_FADE = { duration: EXIT_FADE_MS / 1000, ease: "easeInOut" } as const;
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 // How long a card takes to appear, and its edge after it.
 export const APPEAR_S = 1.1;
@@ -143,8 +146,14 @@ function NodeFrame({ data, stroke, strokeWidth, fill, children }: FrameProps) {
           opacity: data.exiting ? 0 : data.dimmed ? UNFOCUSED_OPACITY : 1,
           scale: data.exiting ? 0.8 : 1,
         }}
-        transition={FADE}
-        style={{ position: "relative", width: "100%", height: "100%" }}
+        transition={data.exiting ? EXIT_FADE : FADE}
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          // Gone from sight while its place stays empty, so not clickable.
+          pointerEvents: data.exiting ? "none" : undefined,
+        }}
       >
         <AnimatePresence>
           {data.attention && (
@@ -273,7 +282,7 @@ export function DependencyEdgeView({
         // A dependency is picked out only when both of its ends are, so the
         // link coming in from a PR that isn't fades back with it.
         animate={{ opacity: data?.exiting ? 0 : data?.dimmed ? UNFOCUSED_OPACITY : 1 }}
-        transition={FADE}
+        transition={data?.exiting ? EXIT_FADE : FADE}
       />
     </motion.g>
   );
