@@ -10,7 +10,7 @@ function filesKey(pr: GraphQLPullRequest): string {
   return `${pr.number}@${pr.headRefOid}@${pr.baseRefName}`;
 }
 
-// Every file list read this session, per repository. The 15-minute refresh
+// Every file list read this session, per repository. The 5-minute refresh
 // brings back the same heads, so it costs nothing, and a PR only goes back to
 // its spinner when it gets new commits. Null marks a list that could not be
 // read. `inFlight` lets a second run wait for a list the first run is already

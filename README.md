@@ -71,7 +71,7 @@ Three libraries share the work:
 | [Motion](https://motion.dev) | Animates the nodes, slowly enough to follow. A new stack grows from its base: the PR opened against the base branch first, then each PR stacked on it. Cards glide to their new place when the layout changes, and fade back and forth with the filters. |
 
 The graph shows what changed when you are there to see it. A refresh that
-lands while the window does not have focus (the 15-minute refresh in a
+lands while the window does not have focus (the 5-minute refresh in a
 background tab, or a window behind another one) is held back until the window
 gets focus. Then it plays in steps:
 
