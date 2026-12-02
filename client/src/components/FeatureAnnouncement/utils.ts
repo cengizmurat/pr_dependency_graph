@@ -19,7 +19,7 @@ export const FEATURE_ANNOUNCEMENTS: FeatureAnnouncement[] = [
     version: 18,
     title: "See when the graph was last updated",
     description:
-      "Pull requests now refresh every 15 minutes even while the tab is in the background, and a tab left open past midnight keeps finding the new ones. Next to the PR count, the header shows when the list was last updated, such as \"Updated 3 min ago\", and \"Updating…\" while it fetches. If an update fails, the label turns red and shows how old the data on screen is. Hover over it to see the exact time.",
+      "Pull requests now refresh every 5 minutes even while the tab is in the background, and a tab left open past midnight keeps finding the new ones. Next to the PR count, the header shows when the list was last updated, such as \"Updated 3 min ago\", and \"Updating…\" while it fetches. If an update fails, the label turns red and shows how old the data on screen is. Hover over it to see the exact time.",
     date: "2026-11-27",
   },
   {
@@ -124,7 +124,7 @@ export const FEATURE_ANNOUNCEMENTS: FeatureAnnouncement[] = [
     version: 3,
     title: "Pull requests refresh automatically",
     description:
-      "The graph now refreshes on its own every 15 minutes, so open pull requests stay up to date without reloading the page.",
+      "The graph now refreshes on its own every 5 minutes, so open pull requests stay up to date without reloading the page.",
     date: "2026-05-21",
   },
   {

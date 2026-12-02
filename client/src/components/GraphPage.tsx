@@ -69,7 +69,7 @@ function looksLikeRepoNotFound(message: string): boolean {
 const { RangePicker } = DatePicker;
 
 // Open PRs refetch on this interval, also in a hidden tab, and the graph updates in place.
-const PR_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+const PR_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const DAY_CHECK_INTERVAL_MS = 60 * 1000;
 
 // Stable reference for the empty case so dependent memos don't recompute on
