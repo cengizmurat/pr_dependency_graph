@@ -124,7 +124,7 @@ export const FEATURE_ANNOUNCEMENTS: FeatureAnnouncement[] = [
     version: 3,
     title: "Pull requests refresh automatically",
     description:
-      "The graph now refreshes on its own every 15 minutes, so open pull requests stay up to date without reloading the page.",
+      "The graph now refreshes on its own every 5 minutes, so open pull requests stay up to date without reloading the page.",
     date: "2026-05-21",
   },
   {
