@@ -101,6 +101,24 @@ export const styles: Record<string, React.CSSProperties> = {
     marginLeft: "auto",
     whiteSpace: "nowrap" as const,
   },
+  // Sits inline after the "Updated …" text in the badge.
+  refreshBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    verticalAlign: "middle",
+    marginLeft: 6,
+    padding: 3,
+    border: "none",
+    background: "transparent",
+    color: "var(--color-text-secondary)",
+    cursor: "pointer",
+    borderRadius: 6,
+  } as React.CSSProperties,
+  refreshBtnBusy: {
+    cursor: "default",
+    opacity: 0.6,
+  },
   settingsBtn: {
     display: "flex",
     alignItems: "center",
