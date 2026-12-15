@@ -92,9 +92,14 @@ const STATE_CHANGE_FIELDS = `
 // `latestReviews` is the newest review per reviewer whatever its state, so a
 // reviewer who approves and then drops a comment comes back COMMENTED and the
 // approval vanishes. `latestOpinionatedReviews` is the newest APPROVED or
-// CHANGES_REQUESTED review per reviewer that GitHub still counts — a dismissed
-// verdict is absent from it, which is what keeps a dismissal from being undone
-// here. Merging the two by REVIEW_STATE_PRIORITY gives the state that survives.
+// CHANGES_REQUESTED review per reviewer. Merging the two by
+// REVIEW_STATE_PRIORITY gives the state that survives — once any verdict a
+// dismissal took back is dropped. `latestOpinionatedReviews` can still hand back
+// a reviewer's verdict from before a dismissal (an approval, then a second
+// approval that was dismissed), and APPROVED outranks DISMISSED, so on its own
+// it would undo the dismissal and keep the node green. The reviewer's dismissed
+// reviews come with it, and a verdict submitted no later than one of them is
+// read as dismissed too. See processRawPR.
 // A review's author is an Actor, so `__typename` says whether a GitHub App or
 // a person left it — the only reliable way to tell, since an App's login is not
 // always suffixed. `requestedReviewer` asks for Bot as well as User, so a review
@@ -121,7 +126,14 @@ const DETAIL_FIELDS: Record<PRDetailPart, string> = {
         latestOpinionatedReviews(first: 100) {
           nodes {
             state
+            submittedAt
             author { __typename login avatarUrl }
+          }
+        }
+        dismissedReviews: reviews(states: [DISMISSED], last: 50) {
+          nodes {
+            submittedAt
+            author { login }
           }
         }`,
   reviewRequests: `
@@ -545,6 +557,9 @@ interface PRPageInfo {
 
 interface RawReview {
   state: string;
+  // Only selected where it is needed: on the opinionated reviews and the
+  // dismissed ones, to tell which came first.
+  submittedAt?: string | null;
   author: { __typename?: string; login: string; avatarUrl: string } | null;
   // Only selected on `latestReviews`; the opinionated pass leaves it out so the
   // same review is not counted twice.
@@ -580,9 +595,15 @@ interface PRNodeBaseRaw {
 interface PRDetailsRaw {
   labels: { nodes: ({ name: string; color: string } | null)[] | null } | null;
   latestReviews: { nodes: (RawReview | null)[] | null } | null;
-  // The APPROVED / CHANGES_REQUESTED review each reviewer still stands behind,
-  // which `latestReviews` loses as soon as they say anything after it.
+  // The newest APPROVED / CHANGES_REQUESTED review of each reviewer, which
+  // `latestReviews` loses as soon as they say anything after it. It may be one
+  // a later dismissal took back: see dismissedReviews.
   latestOpinionatedReviews: { nodes: (RawReview | null)[] | null } | null;
+  // The newest reviews a dismissal took back, read with the opinionated ones:
+  // an opinionated verdict no newer than one of these no longer stands.
+  dismissedReviews: {
+    nodes: ({ submittedAt: string | null; author: { login: string } | null } | null)[] | null;
+  } | null;
   reviewRequests: {
     nodes:
       | ({
@@ -744,8 +765,40 @@ function processRawPR(
     recordReview(review);
   }
 
+  // When each reviewer's newest dismissed review was submitted. A reviewer
+  // whose newest review of all is dismissed has had everything before it taken
+  // back too, timestamp or not.
+  const dismissedAt = new Map<string, number>();
+  const latestDismissed = new Set<string>();
+  for (const review of pr.dismissedReviews?.nodes ?? []) {
+    const login = review?.author?.login;
+    const at = review?.submittedAt ? Date.parse(review.submittedAt) : NaN;
+    if (!login || Number.isNaN(at)) continue;
+    dismissedAt.set(login, Math.max(dismissedAt.get(login) ?? -Infinity, at));
+  }
+  for (const review of pr.latestReviews?.nodes ?? []) {
+    const login = review?.author?.login;
+    if (login && review.state === "DISMISSED") latestDismissed.add(login);
+  }
+
+  // A verdict stands only if it was submitted after the reviewer's last
+  // dismissed review. One that was not is read as dismissed, so a later
+  // comment still shows over it and nothing else is lost.
+  const isDismissed = (review: RawReview): boolean => {
+    const login = review.author?.login;
+    if (!login) return false;
+    if (latestDismissed.has(login)) return true;
+    const dismissed = dismissedAt.get(login);
+    if (dismissed === undefined) return false;
+    const at = review.submittedAt ? Date.parse(review.submittedAt) : NaN;
+    // No timestamp to compare: a dismissal is on record for this reviewer,
+    // so the verdict is not trusted.
+    return Number.isNaN(at) || at <= dismissed;
+  };
+
   for (const review of pr.latestOpinionatedReviews?.nodes ?? []) {
-    recordReview(review);
+    if (!review) continue;
+    recordReview(isDismissed(review) ? { ...review, state: "DISMISSED" } : review);
   }
 
   // REQUESTED is the weakest state, so a reviewer who has already reviewed
