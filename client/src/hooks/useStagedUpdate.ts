@@ -3,9 +3,9 @@ import type { EdgeFlags, GraphData } from "../types";
 import { isPR } from "../utils";
 import { prVisibleState, stateChanged, type PRVisibleState } from "../nodeState";
 
-// How long the cards about to change or leave glow before the change happens.
+// How long the cards about to change or leave are outlined before the change happens.
 export const ATTENTION_MS = 3000;
-// A card that leaves the graph, after its glow, fades out over EXIT_FADE_MS.
+// A card that leaves the graph, after its outline, fades out over EXIT_FADE_MS.
 // Its place then stays empty for EMPTY_HOLD_MS, so the reader sees the gap,
 // before the other cards slide into it (MOVE_DURATION_S, in
 // useAnimatedPositions). The three together take about three seconds.
@@ -35,10 +35,10 @@ function visibleStates(data: GraphData): Map<string, PRVisibleState> {
 export interface StagedUpdate {
   // The graph to draw right now.
   data: GraphData;
-  // Cards that are about to change state or leave the graph, glowing so the
+  // Cards that are about to change state or leave the graph, outlined so the
   // reader sees where to look before it happens.
   attention: ReadonlySet<string>;
-  // Cards fading out, after their glow, because the new data no longer has
+  // Cards fading out, after their outline, because the new data no longer has
   // them. They stay on the graph, invisible, while their place is empty.
   exiting: ReadonlySet<string>;
 }
@@ -46,7 +46,7 @@ export interface StagedUpdate {
 // Applies a new version of the graph in steps the reader can follow, instead
 // of all at once:
 //   1. the cards whose state is about to change, and the cards about to leave
-//      the graph, glow for ATTENTION_MS;
+//      the graph, get an outline for ATTENTION_MS;
 //   2. the cards that leave fade out, and their places stay empty a moment;
 //   3. the new graph goes on screen: the other cards slide into the empty
 //      places, changed cards take their new state, new cards fade in.
@@ -90,7 +90,7 @@ export function useStagedUpdate(next: GraphData): StagedUpdate {
     setAttention(marked);
     setExiting(NO_IDS);
     let exitTimer: ReturnType<typeof setTimeout> | undefined;
-    const glowTimer = setTimeout(() => {
+    const attentionTimer = setTimeout(() => {
       if (leaving.length === 0) {
         commit();
         return;
@@ -101,7 +101,7 @@ export function useStagedUpdate(next: GraphData): StagedUpdate {
     }, ATTENTION_MS);
 
     return () => {
-      clearTimeout(glowTimer);
+      clearTimeout(attentionTimer);
       clearTimeout(exitTimer);
     };
   }, [next]);

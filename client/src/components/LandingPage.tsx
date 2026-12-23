@@ -4,8 +4,6 @@ import { Select } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useGithubToken } from "../hooks/useGithubToken";
 import { useIsMobile } from "../hooks/useIsMobile";
-import { useThemeColor } from "../hooks/useThemeColor";
-import FluidOrb from "@/components/ui/fluid-orb";
 import { isOAuthConfigured, MANAGE_OAUTH_APPS_URL, startLogin } from "../auth";
 import { fetchUserRepos } from "../api";
 import { FOCUS_PR_PARAM, parseRepoTarget } from "../prFocus";
@@ -22,7 +20,6 @@ export default function LandingPage() {
   const location = useLocation();
   const isMobile = useIsMobile();
   const oauthEnabled = isOAuthConfigured();
-  const accent = useThemeColor("--color-link", "#0969da");
 
   // Where the visitor was headed when they were bounced here for lacking
   // credentials, filters and all. Signing in takes them back to it instead of
@@ -116,18 +113,9 @@ export default function LandingPage() {
   return (
     <div style={styles.container}>
       <div style={{ ...styles.card, ...(isMobile ? styles.cardMobile : {}) }}>
-        <FluidOrb
-          size={isMobile ? 72 : 88}
-          color={accent}
-          className="mx-auto mb-4"
-          aria-hidden
-        />
         <h1 style={{ ...styles.title, ...(isMobile ? styles.titleMobile : {}) }}>
           PR Dependency Graph
         </h1>
-        <p style={styles.subtitle}>
-          Visualize pull request dependencies for any GitHub repository
-        </p>
 
         {!token ? (
           <>
@@ -140,9 +128,6 @@ export default function LandingPage() {
                 >
                   Sign in with GitHub
                 </button>
-                <p style={styles.disclaimer}>
-                  You will be redirected to GitHub to authorize this app.
-                </p>
                 <div style={styles.divider}>
                   <span style={styles.dividerLine} />
                   <span>or</span>
@@ -153,7 +138,10 @@ export default function LandingPage() {
 
             {!oauthEnabled || showAdvanced ? (
               <>
-                <form onSubmit={handleSaveToken} style={styles.form}>
+                <form
+                  onSubmit={handleSaveToken}
+                  style={{ ...styles.form, ...(isMobile ? styles.formMobile : {}) }}
+                >
                   <input
                     type="password"
                     value={tokenInput}
@@ -162,17 +150,15 @@ export default function LandingPage() {
                       setError("");
                     }}
                     placeholder="GitHub personal access token"
+                    aria-label="GitHub personal access token"
+                    title="Stored in this browser and sent only to GitHub"
                     style={styles.input}
                     autoFocus
                   />
                   <button type="submit" style={styles.button}>
-                    Save
+                    Save token
                   </button>
                 </form>
-                <p style={styles.disclaimer}>
-                  Your token is only stored in your browser's localStorage and
-                  is never sent to any server other than GitHub's API.
-                </p>
               </>
             ) : (
               <button
@@ -180,7 +166,7 @@ export default function LandingPage() {
                 onClick={() => setShowAdvanced(true)}
                 style={styles.advancedToggle}
               >
-                Advanced: use a personal access token
+                Use a personal access token
               </button>
             )}
           </>
@@ -191,12 +177,11 @@ export default function LandingPage() {
                 <Select
                   showSearch
                   allowClear
+                  aria-label="Repository"
                   placeholder={
-                    reposLoading
-                      ? "Loading your accessible repos..."
-                      : groupedOptions.length === 0
-                        ? "No accessible repos yet"
-                        : "Pick a repository"
+                    !reposLoading && groupedOptions.length === 0
+                      ? "No repositories found"
+                      : "Pick a repository"
                   }
                   loading={reposLoading}
                   options={groupedOptions}
@@ -211,30 +196,28 @@ export default function LandingPage() {
                     ) : undefined
                   }
                 />
-                {!reposLoading && (
-                  <p style={styles.helperLine}>
-                    {userRepos?.length ?? 0} repo
-                    {(userRepos?.length ?? 0) === 1 ? "" : "s"} available
-                    {" - "}
+                <p style={styles.helperLine}>
                     <a
                       href={MANAGE_OAUTH_APPS_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={styles.helperLink}
                     >
-                      Manage authorized apps
+                      Manage GitHub access
                     </a>
-                  </p>
-                )}
+                </p>
                 <div style={styles.divider}>
                   <span style={styles.dividerLine} />
-                  <span>or type one</span>
+                  <span>or</span>
                   <span style={styles.dividerLine} />
                 </div>
               </div>
             )}
 
-            <form onSubmit={handleRepoSubmit} style={styles.form}>
+            <form
+              onSubmit={handleRepoSubmit}
+              style={{ ...styles.form, ...(isMobile ? styles.formMobile : {}) }}
+            >
               <input
                 type="text"
                 value={repoInput}
@@ -242,18 +225,15 @@ export default function LandingPage() {
                   setRepoInput(e.target.value);
                   setError("");
                 }}
-                placeholder="owner/repo"
+                placeholder="owner/repo or PR URL"
+                aria-label="Repository or pull request URL"
                 style={styles.input}
                 autoFocus={source !== "oauth"}
               />
               <button type="submit" style={styles.button}>
-                View Graph
+                Open graph
               </button>
             </form>
-            <p style={styles.helperLine}>
-              Pasting a pull request URL opens the graph focused on that pull
-              request and the ones stacked on top of it.
-            </p>
             <button
               onClick={() => {
                 clearToken();

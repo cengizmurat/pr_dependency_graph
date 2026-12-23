@@ -7,7 +7,6 @@ import type { WorkflowJob } from "../types";
 // and drills down on click: group -> member jobs -> steps. Collapsed rows keep
 // a timeline bar — the queue wait plus an overall bar colored by outcome.
 
-const TITLE_H = 34;
 const ROW_H = 24;
 const BAR_H = 16;
 const AXIS_H = 30;
@@ -229,7 +228,7 @@ function buildSummary(job: WorkflowJob, nowMs: number): SectionSummary {
   const statusText =
     job.status === "completed" ? (job.conclusion ?? "completed") : job.status.replace("_", " ");
   const stepCount = job.steps.length;
-  const tooltip = `${job.name} — ${statusText}\n${parts.join(" · ") || "No timing data"}\nClick to ${stepCount > 0 ? `expand ${stepCount} steps` : "expand"}`;
+  const tooltip = `${job.name}: ${statusText}\n${parts.join(", ") || "No timing data"}\nClick to ${stepCount > 0 ? `expand ${stepCount} steps` : "expand"}`;
 
   return { waitStart, waitEnd, mainStart, mainEnd, kind, label, tooltip };
 }
@@ -246,7 +245,7 @@ function buildSection(job: WorkflowJob, nowMs: number): TimelineSection | null {
       start: created,
       end: Math.max(created, end),
       kind: "active",
-      tooltip: `${job.name} — Waiting for a runner`,
+      tooltip: `${job.name}: Waiting for a runner`,
     });
   }
 
@@ -261,7 +260,7 @@ function buildSection(job: WorkflowJob, nowMs: number): TimelineSection | null {
       start,
       end: Math.max(start, end),
       kind,
-      tooltip: `${job.name} — ${step.name} (${step.conclusion ?? step.status})`,
+      tooltip: `${job.name}: ${step.name} (${step.conclusion ?? step.status})`,
     });
   }
 
@@ -274,7 +273,7 @@ function buildSection(job: WorkflowJob, nowMs: number): TimelineSection | null {
       start,
       end: Math.max(start, nowMs),
       kind: "active",
-      tooltip: `${job.name} — queued`,
+      tooltip: `${job.name}: queued`,
     });
   }
 
@@ -321,7 +320,7 @@ function buildGroupSummary(base: string, members: TimelineSection[]): SectionSum
   let label: string;
   if (mainStart !== null && mainEnd !== null) {
     const durSec = (mainEnd - mainStart) / 1000;
-    label = `${kind === "failed" ? "✗ " : ""}${jobsWord(members.length)} · ${formatDuration(durSec)}`;
+    label = `${kind === "failed" ? "✗ " : ""}${formatDuration(durSec)}`;
   } else {
     label = `${jobsWord(members.length)} queued`;
   }
@@ -331,8 +330,8 @@ function buildGroupSummary(base: string, members: TimelineSection[]): SectionSum
     const s = m.status === "completed" ? (m.conclusion ?? "completed") : m.status.replace("_", " ");
     counts.set(s, (counts.get(s) ?? 0) + 1);
   }
-  const countText = [...counts.entries()].map(([s, n]) => `${n} ${s}`).join(" · ");
-  const tooltip = `${base} — ${jobsWord(members.length)}\n${countText}\nClick to expand ${members.length === 1 ? "the job" : "jobs"}`;
+  const countText = [...counts.entries()].map(([s, n]) => `${n} ${s}`).join(", ");
+  const tooltip = `${base}: ${jobsWord(members.length)}\n${countText}\nClick to expand ${members.length === 1 ? "the job" : "jobs"}`;
 
   return { waitStart, waitEnd, mainStart, mainEnd, kind, label, tooltip };
 }
@@ -617,9 +616,8 @@ export default function RunTimeline({
     return 1 + node.group.children.reduce((s, c) => s + nodeRowCount(c), 0);
   };
   const rowCount = nodes.reduce((sum, node) => sum + nodeRowCount(node), 0);
-  const bandsTop = TITLE_H;
-  const bandsBottom = bandsTop + rowCount * ROW_H;
-  const height = bandsBottom + AXIS_H;
+  const rowsBottom = rowCount * ROW_H;
+  const height = rowsBottom + AXIS_H;
 
   // Places a bar's label inside it when it fits, otherwise beside it on
   // whichever side has room.
@@ -714,7 +712,7 @@ export default function RunTimeline({
       const wx = x(summary.waitStart);
       const ww = Math.max(x(summary.waitEnd) - wx, 2);
       out.push(
-        <rect key="wait" className="gantt-bar-active" x={wx} y={barY} width={ww} height={BAR_H} rx={3} ry={3} />,
+        <rect key="wait" className="gantt-bar-active" x={wx} y={barY} width={ww} height={BAR_H} />,
       );
     }
     if (summary.mainStart !== null && summary.mainEnd !== null) {
@@ -723,7 +721,7 @@ export default function RunTimeline({
       const mw = durSec > 0 ? Math.max(x(summary.mainEnd) - mx, 2) : 0;
       if (mw > 0) {
         out.push(
-          <rect key="main" className={`gantt-bar-${summary.kind}`} x={mx} y={barY} width={mw} height={BAR_H} rx={3} ry={3} />,
+          <rect key="main" className={`gantt-bar-${summary.kind}`} x={mx} y={barY} width={mw} height={BAR_H} />,
         );
       }
     }
@@ -746,7 +744,6 @@ export default function RunTimeline({
   };
 
   let rowIndex = 0;
-  const bands: React.ReactNode[] = [];
   const rowNodes: React.ReactNode[] = [];
   const toggleNodes: React.ReactNode[] = [];
 
@@ -756,7 +753,7 @@ export default function RunTimeline({
     const isExpanded = expandedJobs.has(section.jobId);
 
     if (!isExpanded) {
-      const rowY = bandsTop + rowIndex * ROW_H;
+      const rowY = rowIndex * ROW_H;
       rowNodes.push(
         <g
           key={`summary-${section.jobId}`}
@@ -776,7 +773,7 @@ export default function RunTimeline({
 
     // Expanded: the gutter acts as the collapse control; each step row keeps
     // its own hover/tooltip. The band's height gives the name room to wrap.
-    const bandY = bandsTop + rowIndex * ROW_H;
+    const bandY = rowIndex * ROW_H;
     const bandH = section.rows.length * ROW_H;
     const nameLines = Math.max(1, Math.floor((bandH - 4) / LINE_H));
     toggleNodes.push(
@@ -787,12 +784,12 @@ export default function RunTimeline({
       >
         <rect className="gantt-toggle-hit" x={0} y={bandY} width={gutterW} height={bandH} />
         {gutterName(section.name, true, bandY + bandH / 2, indent, member, nameLines)}
-        <title>{`${section.name} — click to collapse`}</title>
+        <title>{`Collapse ${section.name}`}</title>
       </g>,
     );
 
     for (const row of section.rows) {
-      const rowY = bandsTop + rowIndex * ROW_H;
+      const rowY = rowIndex * ROW_H;
       const barY = rowY + (ROW_H - BAR_H) / 2;
       const startX = x(row.start);
       const endX = x(row.end);
@@ -806,7 +803,7 @@ export default function RunTimeline({
 
       const startOffset = (row.start - t0) / 1000;
       const endOffset = (row.end - t0) / 1000;
-      const tooltip = `${row.tooltip}\n${formatClock(startOffset)} → ${formatClock(endOffset)} · ${formatDuration(durSec)}`;
+      const tooltip = `${row.tooltip}\n${formatClock(startOffset)} → ${formatClock(endOffset)}, ${formatDuration(durSec)}`;
 
       rowNodes.push(
         <g key={`row-${section.jobId}-${rowIndex}`} className="gantt-row">
@@ -818,8 +815,6 @@ export default function RunTimeline({
               y={barY}
               width={barW}
               height={BAR_H}
-              rx={3}
-              ry={3}
             />
           )}
           {placeLabel(label, startX, barW, rowY, row.kind, true)}
@@ -842,7 +837,7 @@ export default function RunTimeline({
     const { group } = node;
     const isOpen = expandedGroups.has(group.key);
     const headerLabel = `${group.name} (${group.jobCount})`;
-    const rowY = bandsTop + rowIndex * ROW_H;
+    const rowY = rowIndex * ROW_H;
 
     if (!isOpen) {
       rowNodes.push(
@@ -872,14 +867,14 @@ export default function RunTimeline({
       >
         <rect className="gantt-row-hit" x={0} y={rowY} width={width} height={ROW_H} />
         {gutterName(headerLabel, true, rowY + ROW_H / 2, indent, false)}
-        <title>{`${group.name} — click to collapse the group`}</title>
+        <title>{`Collapse ${group.name}`}</title>
       </g>,
     );
     rowIndex += 1;
 
     group.children.forEach((child, childIndex) => {
       if (childIndex > 0) {
-        const sepY = bandsTop + rowIndex * ROW_H;
+        const sepY = rowIndex * ROW_H;
         rowNodes.push(
           <line
             key={`sep-${group.key}-${childIndex}`}
@@ -895,18 +890,7 @@ export default function RunTimeline({
     });
   };
 
-  nodes.forEach((node, nodeIndex) => {
-    const bandClass = `gantt-band-${nodeIndex % 3}`;
-    const bandStartRow = rowIndex;
-
-    renderNode(node, 0, 0);
-
-    const bandY = bandsTop + bandStartRow * ROW_H;
-    const bandH = (rowIndex - bandStartRow) * ROW_H;
-    bands.push(
-      <rect key={`band-${nodeIndex}`} className={bandClass} x={0} y={bandY} width={width} height={bandH} />,
-    );
-  });
+  for (const node of nodes) renderNode(node, 0, 0);
 
   return (
     <div ref={containerRef} style={{ width: "100%", overflowX: "auto" }}>
@@ -922,17 +906,13 @@ export default function RunTimeline({
         role="img"
         aria-label={`Timeline of workflow run: ${title}`}
       >
-        <text className="gantt-title" x={width / 2} y={TITLE_H / 2 + 4} textAnchor="middle">
-          {title}
-        </text>
-        {bands}
         <g>
           {ticks.map((t) => {
             const tickX = x(t0 + t * 1000);
             return (
               <g key={`tick-${t}`}>
-                <line className="gantt-grid" x1={tickX} y1={bandsTop} x2={tickX} y2={bandsBottom} />
-                <text className="gantt-axis-label" x={tickX} y={bandsBottom + 16} textAnchor="middle">
+                <line className="gantt-grid" x1={tickX} y1={0} x2={tickX} y2={rowsBottom} />
+                <text className="gantt-axis-label" x={tickX} y={rowsBottom + 16} textAnchor="middle">
                   {formatClock(t)}
                 </text>
               </g>

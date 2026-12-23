@@ -23,7 +23,7 @@ import { timeAgo } from "../utils";
 import { HookSidebar } from "@/components/ui/hook-sidebar";
 import RunTimeline, { formatDuration } from "./RunTimeline";
 import RuntimeTrendChart, { BackArrow } from "./RuntimeTrendChart";
-import CiTimeUsage, { parseUsageWindow, type UsageWindow } from "./CiTimeUsage";
+import CiTimeUsage, { parseUsageWindow, type UsageRanking, type UsageWindow } from "./CiTimeUsage";
 import { styles } from "./WorkflowsView.styles";
 
 // Runs of the expanded workflow refresh on this interval so new pushes show up
@@ -84,6 +84,21 @@ export default function WorkflowsView({
         // Seven days is the default, so it keeps the link short.
         if (value === "7d") params.delete("wfWindow");
         else params.set("wfWindow", value);
+        return params;
+      });
+    },
+    [setSearchParams],
+  );
+
+  const usageRanking: UsageRanking =
+    searchParams.get("wfBy") === "job" ? "jobs" : "workflows";
+
+  const selectUsageRanking = useCallback(
+    (value: UsageRanking) => {
+      setSearchParams((prev) => {
+        const params = new URLSearchParams(prev);
+        if (value === "jobs") params.set("wfBy", "job");
+        else params.delete("wfBy");
         return params;
       });
     },
@@ -252,7 +267,6 @@ export default function WorkflowsView({
     <div style={{ ...styles.container, ...(isMobile ? styles.containerMobile : {}) }}>
       <aside style={{ ...styles.sidebar, ...(isMobile ? styles.sidebarMobile : {}) }}>
         <div style={styles.sidebarTop}>
-          <div style={styles.sidebarHeader}>Workflows</div>
           <div style={styles.branchFilter}>
             <label style={styles.branchFilterLabel} htmlFor="workflow-branch-filter">
               Branch
@@ -290,10 +304,10 @@ export default function WorkflowsView({
               }}
               notFoundContent={
                 branchesQuery.isLoading
-                  ? "Loading branches..."
+                  ? "Loading branches"
                   : searching
-                    ? "Searching branches..."
-                    : "No branch matches."
+                    ? "Searching branches"
+                    : "No branches match"
               }
             />
           </div>
@@ -307,27 +321,21 @@ export default function WorkflowsView({
               Could not search branches: {(branchSearchQuery.error as Error).message}
             </div>
           )}
-          {branchesQuery.data?.truncated && (
-            <div style={styles.branchFilterNote}>
-              This repository has more branches than the list could fetch — type to
-              search all of them.
-            </div>
-          )}
         </div>
         {workflowsQuery.isLoading && (
-          <div style={styles.sidebarMessage}>Loading workflows...</div>
+          <div style={styles.sidebarMessage}>Loading workflows</div>
         )}
         {workflowsQuery.error && (
           <div style={styles.sidebarError}>
             <span>{(workflowsQuery.error as Error).message}</span>
             <button style={styles.retryBtn} onClick={() => workflowsQuery.refetch()}>
-              Retry
+              Reload workflows
             </button>
           </div>
         )}
         {workflows && workflows.length === 0 && (
           <div style={styles.sidebarMessage}>
-            This repository has no GitHub Actions workflows.
+            No GitHub Actions workflows
           </div>
         )}
         {workflows && workflows.length > 0 && (
@@ -348,21 +356,21 @@ export default function WorkflowsView({
               workflows[index].id === selectedWorkflowId ? (
                 <div style={styles.runsList}>
                   {runsQuery.isLoading && (
-                    <div style={styles.sidebarMessage}>Loading runs...</div>
+                    <div style={styles.sidebarMessage}>Loading runs</div>
                   )}
                   {runsQuery.error && (
                     <div style={styles.sidebarError}>
                       <span>{(runsQuery.error as Error).message}</span>
                       <button style={styles.retryBtn} onClick={() => runsQuery.refetch()}>
-                        Retry
+                        Reload runs
                       </button>
                     </div>
                   )}
                   {runs && runs.length === 0 && (
                     <div style={styles.sidebarMessage}>
                       {branchFilter
-                        ? `No run of this workflow on ${branchFilter}.`
-                        : "No runs for this workflow yet."}
+                        ? `No runs on ${branchFilter}`
+                        : "No runs yet"}
                     </div>
                   )}
                   {runs?.map((run) => (
@@ -380,7 +388,7 @@ export default function WorkflowsView({
                       onClick={() => runsQuery.fetchNextPage()}
                       disabled={runsQuery.isFetchingNextPage}
                     >
-                      {runsQuery.isFetchingNextPage ? "Loading…" : "Load more runs"}
+                      {runsQuery.isFetchingNextPage ? "Loading…" : "Show more runs"}
                     </button>
                   )}
                 </div>
@@ -395,7 +403,7 @@ export default function WorkflowsView({
             onClick={() => workflowsQuery.fetchNextPage()}
             disabled={workflowsQuery.isFetchingNextPage}
           >
-            {workflowsQuery.isFetchingNextPage ? "Loading…" : "Load more workflows"}
+            {workflowsQuery.isFetchingNextPage ? "Loading…" : "Show more workflows"}
           </button>
         )}
       </aside>
@@ -440,6 +448,8 @@ export default function WorkflowsView({
             branch={branchFilter}
             usageWindow={usageWindow}
             onWindowChange={selectUsageWindow}
+            ranking={usageRanking}
+            onRankingChange={selectUsageRanking}
             workflows={workflows}
             onSelectWorkflow={selectWorkflow}
             isMobile={isMobile}
@@ -464,6 +474,7 @@ function RunListItem({
       className="workflow-run-item"
       style={{ ...styles.runItem, ...(selected ? styles.runItemSelected : {}) }}
       onClick={onSelect}
+      title={`${run.displayTitle}\nRun #${run.runNumber}, ${formatDuration(runDurationSeconds(run))}${run.headBranch ? `\n${run.headBranch}` : ""}`}
       aria-current={selected}
     >
       <span style={styles.runItemIcon}>
@@ -472,9 +483,8 @@ function RunListItem({
       <span style={styles.runItemBody}>
         <span style={styles.runItemTitle}>{run.displayTitle}</span>
         <span style={styles.runItemMeta}>
-          #{run.runNumber}
-          {run.headBranch ? ` · ${run.headBranch}` : ""} · {timeAgo(run.createdAt)} ·{" "}
-          {formatDuration(runDurationSeconds(run))}
+          <span style={styles.runItemBranch}>{run.headBranch}</span>
+          <span style={styles.runItemAge}>{timeAgo(run.createdAt)}</span>
         </span>
       </span>
     </button>
@@ -526,10 +536,9 @@ function RunDetail({
           className="workflow-back-btn"
           style={styles.backBtn}
           onClick={onBack}
-          title="Back to this workflow's run time over time"
         >
           <BackArrow />
-          Run time over time
+          Back to run times
         </button>
       </div>
       {run && (
@@ -549,7 +558,7 @@ function RunDetail({
           </div>
           <div style={styles.runMetaRow}>
             {workflowName && <span style={styles.metaItem}>{workflowName}</span>}
-            {run.headBranch && <span style={styles.branchChip}>{run.headBranch}</span>}
+            {run.headBranch && <span style={styles.metaItem}>{run.headBranch}</span>}
             <span style={styles.metaItem}>{run.event}</span>
             {run.actorLogin && (
               <span style={styles.metaItem}>
@@ -572,12 +581,12 @@ function RunDetail({
       )}
 
       <div style={styles.timelineCard}>
-        {jobsQuery.isLoading && <p style={styles.cardMessage}>Loading run timeline...</p>}
+        {jobsQuery.isLoading && <p style={styles.cardMessage}>Loading jobs</p>}
         {jobsQuery.error && (
           <p style={styles.cardError}>{(jobsQuery.error as Error).message}</p>
         )}
         {jobs && jobs.length === 0 && (
-          <p style={styles.cardMessage}>This run has no jobs.</p>
+          <p style={styles.cardMessage}>This run has no jobs</p>
         )}
         {jobs && jobs.length > 0 && (
           <RunTimeline
@@ -590,14 +599,6 @@ function RunDetail({
         )}
       </div>
     </div>
-  );
-}
-
-export function WorkflowIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-      <path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z" />
-    </svg>
   );
 }
 

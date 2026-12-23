@@ -105,7 +105,7 @@ export function normalizeFolderPath(input: string): string {
 export const ROOT_FILES_BUCKET = "(root files)";
 export const DIRECT_FILES_BUCKET = "(direct files)";
 
-export function isSyntheticBucket(bucket: string): boolean {
+function isSyntheticBucket(bucket: string): boolean {
   return bucket === ROOT_FILES_BUCKET || bucket === DIRECT_FILES_BUCKET;
 }
 
@@ -127,7 +127,7 @@ export function bucketFor(dir: string, prefix: string): string | null {
 }
 
 // The full path a bucket stands for, used to check it against the branch tip.
-export function bucketPath(bucket: string, prefix: string): string | null {
+function bucketPath(bucket: string, prefix: string): string | null {
   if (isSyntheticBucket(bucket)) return null;
   return prefix === "" ? bucket : `${prefix}/${bucket}`;
 }
@@ -341,13 +341,6 @@ export interface ChurnAggregate {
   bucketSize: BucketSize;
   // Folder -> value per bucket index, in the active measure.
   series: Map<string, number[]>;
-  // Commits in the interval that touched anything under the prefix.
-  commitsInInterval: number;
-  // Commits in the interval on this branch, whether or not they touched the
-  // prefix — the denominator the folder counts should be read against.
-  branchCommitsInInterval: number;
-  // Sum over commits of the number of distinct folders each one touched.
-  folderTouches: number;
 }
 
 export function measureOf(totals: FolderTotals, measure: Measure): number {
@@ -391,13 +384,9 @@ export function aggregateChurn({
 
   const totals = new Map<string, FolderTotals>();
   const series = new Map<string, number[]>();
-  let commitsInInterval = 0;
-  let branchCommitsInInterval = 0;
-  let folderTouches = 0;
 
   for (const commit of commits) {
     if (commit.day < fromDay || commit.day > toDay) continue;
-    branchCommitsInInterval++;
 
     // The de-duplication guard, and the single most load-bearing line in the
     // feature: everything a commit touched is folded into one entry per
@@ -418,8 +407,6 @@ export function aggregateChurn({
     }
 
     if (perFolder.size === 0) continue;
-    commitsInInterval++;
-    folderTouches += perFolder.size;
 
     const timeIdx = bucketIndex.get(bucketStartDay(commit.day, bucketSize));
 
@@ -462,23 +449,5 @@ export function aggregateChurn({
     buckets,
     bucketSize,
     series,
-    commitsInInterval,
-    branchCommitsInInterval,
-    folderTouches,
   };
-}
-
-// The partial first and last buckets of an interval, described in words. An
-// interval ending mid-month makes the last point dive, and saying so beats
-// letting it read as a collapse in activity.
-export function partialBucketNotes(buckets: TimeBucket[]): string[] {
-  const notes: string[] = [];
-  const edges = buckets.length > 1 ? [buckets[0], buckets[buckets.length - 1]] : buckets;
-  for (const bucket of edges) {
-    if (bucket.coveredDays >= bucket.totalDays) continue;
-    notes.push(
-      `${bucket.fullLabel} covers ${bucket.coveredDays} of ${bucket.totalDays} days`,
-    );
-  }
-  return notes;
 }

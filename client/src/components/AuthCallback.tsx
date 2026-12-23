@@ -2,15 +2,13 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { consumeReturnTo, handleCallback } from "../auth";
-import { useThemeColor } from "../hooks/useThemeColor";
-import MatrixOrb from "@/components/ui/matrix-orb";
+import Spinner from "./Spinner";
 import { styles } from "./LandingPage.styles";
 
 export default function AuthCallback() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const accent = useThemeColor("--color-link", "#0969da");
 
   useEffect(() => {
     let cancelled = false;
@@ -40,18 +38,13 @@ export default function AuthCallback() {
   return (
     <div style={styles.container}>
       <div style={styles.card}>
-        <h1 style={styles.title}>Signing in</h1>
+        <h1 style={styles.title}>{error ? "Sign-in failed" : "Signing in"}</h1>
         {!error ? (
-          <MatrixOrb
-            state="thinking"
-            size={112}
-            color={accent}
-            labels={{ thinking: "Completing GitHub authorization…" }}
-            className="mx-auto mt-2"
-          />
+          <div style={styles.spinner}>
+            <Spinner size={28} label="Signing in" />
+          </div>
         ) : (
           <>
-            <p style={styles.subtitle}>We could not finish signing you in.</p>
             <p style={styles.error}>{error}</p>
             <button
               type="button"

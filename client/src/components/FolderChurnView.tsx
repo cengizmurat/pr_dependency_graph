@@ -14,27 +14,18 @@ import {
 } from "../constants";
 import type { ChurnIntervalPreset } from "../constants";
 import {
-  MEASURE_LABELS,
   aggregateChurn,
-  bucketPath,
   dayFromParts,
   dayToDate,
   expandDirs,
-  isSyntheticBucket,
-  measureOf,
   normalizeFolderPath,
-  partialBucketNotes,
   suggestFolders,
   todayDay,
   MS_PER_DAY,
 } from "../folderChurn";
 import type { BucketChoice, Measure } from "../folderChurn";
-import type { RateLimitStatus } from "../types";
 import { useFolderChurn } from "../hooks/useFolderChurn";
 import { useIsMobile } from "../hooks/useIsMobile";
-import { usePrefersDark } from "../hooks/useThemeColor";
-import { AnimatedCounter } from "@/components/ui/animated-counter";
-import FolderComponent from "@/components/ui/folder-component";
 import ChurnBarChart from "./ChurnBarChart";
 import ChurnTrendChart from "./ChurnTrendChart";
 import FoldToggle from "./FoldToggle";
@@ -77,56 +68,8 @@ function isoFromDayEnd(day: number): string {
   return new Date((day + 1) * MS_PER_DAY - 1).toISOString();
 }
 
-// How much of the hourly budget is left, and when it comes back. Shown beside
-// the count that says what a fetch will cost, so the two numbers can be read
-// against each other, and again beside the progress bar, where it ticks down
-// as commits are read.
-function BudgetReadout({
-  rateLimit,
-  needed,
-  compact,
-  style,
-}: {
-  rateLimit: RateLimitStatus | null;
-  // Requests the pending fetch wants, so a budget that cannot cover it can say
-  // so where it is read rather than only in the warning panel.
-  needed: number | null;
-  compact?: boolean;
-  // Placement within the bar that holds the full readout; the readout's own
-  // look is not for callers to change.
-  style?: React.CSSProperties;
-}) {
-  if (!rateLimit) return null;
-
-  const short = rateLimit.remaining <= 0 || (needed !== null && needed > rateLimit.remaining);
-  const resetClock = new Date(rateLimit.resetAt).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const minutes = Math.max(0, Math.round((rateLimit.resetAt - Date.now()) / 60_000));
-  const resetIn =
-    minutes < 1 ? "any moment now" : minutes < 60 ? `in ${minutes} min` : `in ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-
-  if (compact) {
-    return (
-      <span style={{ ...styles.budgetCompact, ...(short ? styles.budgetShort : {}) }}>
-        {rateLimit.remaining.toLocaleString()} API request
-        {rateLimit.remaining === 1 ? "" : "s"} left · resets {resetClock}
-      </span>
-    );
-  }
-
-  return (
-    <div style={{ ...styles.budget, ...style }}>
-      <div style={styles.budgetLabel}>API budget</div>
-      <div style={{ ...styles.budgetValue, ...(short ? styles.budgetShort : {}) }}>
-        {rateLimit.remaining.toLocaleString()} of {rateLimit.limit.toLocaleString()} left
-      </div>
-      <div style={styles.budgetDetail}>
-        resets {resetClock} · {resetIn}
-      </div>
-    </div>
-  );
+function clockTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 export default function FolderChurnView({
@@ -140,7 +83,6 @@ export default function FolderChurnView({
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const isMobile = useIsMobile();
-  const prefersDark = usePrefersDark();
   // On a phone the parameter card is folded away until asked for; the chip
   // that unfolds it carries a one-line summary of what is set.
   const [paramsOpen, setParamsOpen] = useState(false);
@@ -291,7 +233,7 @@ export default function FolderChurnView({
         // The label is what the list shows; the value is what typing it fills
         // in, and what the filter matches, so the marker never has to be typed.
         value: dir,
-        label: gone ? `(gone) ${dir}` : dir,
+        label: gone ? `${dir} (deleted)` : dir,
       }));
   }, [knownDirs, churn.tipDirs]);
 
@@ -394,14 +336,6 @@ export default function FolderChurnView({
 
   // --- Rendering ----------------------------------------------------------
 
-  const measureLabel = MEASURE_LABELS[measure];
-  const folderLabel = prefix === "" ? "the repository root" : `${prefix}/`;
-  const busiest = aggregate?.folders[0] ?? null;
-  const avgFolders =
-    aggregate && aggregate.commitsInInterval > 0
-      ? aggregate.folderTouches / aggregate.commitsInInterval
-      : 0;
-
   const suggestions = useMemo(
     () => (pathExists ? null : suggestFolders(prefix, knownDirs)),
     [pathExists, prefix, knownDirs],
@@ -410,76 +344,28 @@ export default function FolderChurnView({
   const progress =
     data && data.needed > 0 ? Math.round((data.resolved / data.needed) * 100) : 0;
 
-  // A phone packs the stat tiles two to a row: one per row left each tile
-  // mostly empty, with its value on the left and nothing on the right.
-  const tilesStyle = { ...styles.tiles, ...(isMobile ? styles.tilesMobile : {}) };
-  const tileStyle = { ...styles.tile, ...(isMobile ? styles.tileMobile : {}) };
-  const tileValueStyle = {
-    ...styles.tileValue,
-    ...(isMobile ? styles.tileValueMobile : {}),
-  };
-
-  // --- The fetch button and what it says it will cost ---------------------
+  // --- The fetch button ---------------------------------------------------
 
   const estimate = churn.estimate;
-  const scopeSuffix =
-    prefix === "" ? "" : ` under ${prefix}/`;
+  const rateLimit = churn.rateLimit;
+  const nothingToFetch = estimate?.totalCommits === 0 && !churn.isCounting;
+  const counting = churn.isCounting || estimate === null;
+  const fetchDisabled = counting || churn.isStreaming;
+  const finished = churn.started && !churn.isStreaming;
 
-  const fetchDisabled =
-    churn.isCounting || churn.isStreaming || estimate?.totalCommits === 0;
-
-  const fetchButtonLabel = churn.isCounting
-    ? "Counting commits…"
-    : churn.isStreaming && data
-      ? `Fetching ${data.resolved.toLocaleString()} / ${data.needed.toLocaleString()}…`
-      : churn.isStreaming
-        ? "Fetching…"
-        : estimate?.totalCommits === 0
-          ? "Nothing to fetch"
-          : churn.started && data
-            ? "Refetch"
-            : estimate?.toFetch !== null && estimate?.toFetch !== undefined
-              ? `Fetch ${estimate.toFetch.toLocaleString()} commit${estimate.toFetch === 1 ? "" : "s"}`
-              : `Fetch up to ${(estimate?.totalCommits ?? 0).toLocaleString()} commit${estimate?.totalCommits === 1 ? "" : "s"}`;
-
-  // Merges are skipped everywhere else, so the headline counts what the tab is
-  // actually about — and matches the number on the button rather than sitting
-  // beside it saying something different.
-  const headlineCount = estimate?.commits ?? estimate?.totalCommits ?? 0;
-  const skippedMerges =
-    estimate == null || estimate.commits === null
-      ? 0
-      : estimate.totalCommits - estimate.commits;
-
-  const estimateHeadline = churn.isCounting
-    ? "Sizing this interval…"
-    : estimate === null
-      ? ""
-      : `${headlineCount.toLocaleString()} commit${
-          headlineCount === 1 ? "" : "s"
-        } in this interval${scopeSuffix}${
-          skippedMerges > 0
-            ? ` (${skippedMerges.toLocaleString()} merge${skippedMerges === 1 ? "" : "s"} skipped)`
-            : ""
-        }`;
-
-  const estimateDetail = churn.isCounting
-    ? null
-    : estimate === null
-      ? null
-      : churn.started && data && !churn.isStreaming
-        ? `${data.resolved.toLocaleString()} read${
-            data.fromCache > 0 ? `, ${data.fromCache.toLocaleString()} of them from the cache` : ""
-          }${data.mergesSkipped > 0 ? `, ${data.mergesSkipped.toLocaleString()} merge${data.mergesSkipped === 1 ? "" : "s"} skipped` : ""}.`
-        : estimate.toFetch === null
-          ? churn.isEstimating
-            ? "Working out how many still need reading…"
-            : "Too long a history to count what is already cached — the fetch will skip anything it has."
-          : estimate.toFetch === 0
-            ? "All of them are already cached, so this costs no requests."
-            : `${estimate.cached?.toLocaleString() ?? 0} already cached · ${estimate.toFetch.toLocaleString()} request${
-                estimate.toFetch === 1 ? "" : "s"
-              } to GitHub.`;
+  // With a history too long to check against the cache, the count is the most
+  // the fetch can cost.
+  const fetchCount = estimate?.toFetch ?? estimate?.totalCommits ?? 0;
+  const commitWord = fetchCount === 1 ? "commit" : "commits";
+  const fetchButtonLabel = counting
+    ? "Counting commits"
+    : churn.isStreaming
+      ? "Loading commits"
+      : finished && data
+        ? data.rateLimited
+          ? "Load remaining commits"
+          : "Reload commits"
+        : `Fetch ${estimate?.toFetch == null ? "up to " : ""}${fetchCount.toLocaleString()} ${commitWord}`;
 
   // The scoped history costing nothing means the folder saw no commits in this
   // window — which is answered without fetching anything. Whether the folder is
@@ -506,10 +392,10 @@ export default function FolderChurnView({
       : (CHURN_INTERVAL_PRESETS.find((p) => p.id === preset)?.label ?? "");
   const paramsSummary = [
     prefix === "" ? "root" : `${prefix}/`,
-    branch ?? "…",
+    branch ?? "",
     intervalLabel,
     MEASURE_OPTIONS.find((o) => o.value === measure)?.label ?? measure,
-  ].join(" · ");
+  ].filter(Boolean);
 
   return (
     <div style={styles.container}>
@@ -518,7 +404,7 @@ export default function FolderChurnView({
           <FoldToggle
             open={paramsOpen}
             onToggle={() => setParamsOpen((open) => !open)}
-            label="Parameters"
+            label="Filters"
             controls="churn-parameters"
             icon={
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -529,9 +415,15 @@ export default function FolderChurnView({
               </svg>
             }
           />
-          <span style={styles.paramsSummary} title={paramsSummary}>
-            {paramsSummary}
-          </span>
+          {!paramsOpen && (
+            <span style={styles.paramsSummary}>
+              {paramsSummary.map((value) => (
+                <span key={value} style={styles.paramsSummaryItem}>
+                  {value}
+                </span>
+              ))}
+            </span>
+          )}
         </div>
       )}
       {(!isMobile || paramsOpen) && (
@@ -545,7 +437,7 @@ export default function FolderChurnView({
             value={rawPath}
             options={autocompleteOptions}
             onChange={(value) => setParam({ path: value || null })}
-            placeholder="Repository root — try src/ to drill in"
+            placeholder="Repository root"
             allowClear
             filterOption={(input, option) => {
               const needle = normalizeFolderPath(input).toLowerCase();
@@ -574,7 +466,7 @@ export default function FolderChurnView({
         </div>
 
         <div style={styles.control}>
-          <span style={styles.controlLabel}>Time interval</span>
+          <span style={styles.controlLabel}>Interval</span>
           <div style={styles.presetRow}>
             <div style={styles.segmentedScroll}>
               <Segmented
@@ -627,7 +519,7 @@ export default function FolderChurnView({
           </div>
 
           <div style={styles.control}>
-            <span style={styles.controlLabel}>Buckets</span>
+            <span style={styles.controlLabel}>Group by</span>
             <div style={styles.segmentedScroll}>
               <Segmented
                 value={bucketChoice}
@@ -640,82 +532,35 @@ export default function FolderChurnView({
       </div>
       )}
 
-      {/* One line says what the page is; the counting rules, which only
-          matter once a number looks odd, stay folded behind it. */}
-      <details style={styles.help}>
-        <summary className="churn-help-summary" style={styles.helpSummary}>
-          <span>Which folders change most often, counted once per commit.</span>
-          <span style={styles.helpLink}>
-            How it works
-            <svg
-              className="churn-help-chevron"
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              fill="none"
-              aria-hidden
-            >
-              <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-        </summary>
-        <ul style={styles.helpList}>
-          <li>
-            <strong style={styles.helpTerm}>Once per commit.</strong> A folder
-            counts once for each commit that touches anything inside it, however
-            deep. So this is how often an area changes, not how much code it holds.
-          </li>
-          <li>
-            <strong style={styles.helpTerm}>Merges are skipped.</strong> Their
-            changes already belong to the commits they bring in. A file moved
-            between folders counts for both.
-          </li>
-          <li>
-            <strong style={styles.helpTerm}>Views overlap.</strong> A change to{" "}
-            <code style={styles.noteCode}>src/mastra/tools/x.ts</code> counts for{" "}
-            <code style={styles.noteCode}>src</code> at the root and for{" "}
-            <code style={styles.noteCode}>mastra</code> inside{" "}
-            <code style={styles.noteCode}>src/</code>. The numbers are not meant
-            to add up.
-          </li>
-        </ul>
-      </details>
-
-      {/* Nothing is read until this is pressed. The count beside it is the
-          answer to "what will this cost", refreshed whenever an input that
-          changes the answer is touched. */}
-      {!churn.error && (
-        <div
-          style={{
-            ...styles.actionBar,
-            ...(isMobile ? styles.actionBarMobile : {}),
-          }}
-        >
+      {/* Nothing is read until this is pressed. */}
+      {!churn.error && !nothingToFetch && (
+        <div style={styles.actionBar}>
           <button
             style={{
               ...styles.fetchBtn,
               ...(fetchDisabled ? styles.fetchBtnDisabled : {}),
-              ...(churn.started && !churn.isStreaming ? styles.fetchBtnDone : {}),
+              ...(finished ? styles.fetchBtnDone : {}),
             }}
             disabled={fetchDisabled}
-            onClick={churn.started && !churn.isStreaming ? churn.refetch : churn.start}
+            title={
+              rateLimit
+                ? `${rateLimit.remaining.toLocaleString()} of ${rateLimit.limit.toLocaleString()} GitHub API requests left until ${clockTime(rateLimit.resetAt)}`
+                : undefined
+            }
+            onClick={finished ? churn.refetch : churn.start}
           >
             {fetchButtonLabel}
           </button>
-          <div
-            style={{
-              ...styles.actionText,
-              ...(isMobile ? styles.actionTextMobile : {}),
-            }}
-          >
-            <div style={styles.actionHeadline}>{estimateHeadline}</div>
-            {estimateDetail && <div style={styles.actionDetail}>{estimateDetail}</div>}
-          </div>
-          <BudgetReadout
-            rateLimit={churn.rateLimit}
-            needed={churn.requiredRequests}
-            style={isMobile ? styles.budgetMobile : undefined}
-          />
+          {churn.isStreaming && data && (
+            <div style={styles.progress}>
+              <div style={styles.progressTrack}>
+                <div style={{ ...styles.progressFill, width: `${progress}%` }} />
+              </div>
+              <span style={styles.progressText}>
+                {data.resolved.toLocaleString()} of {data.needed.toLocaleString()}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -726,106 +571,39 @@ export default function FolderChurnView({
           </h3>
           <p style={styles.panelText}>{churn.error}</p>
           <button style={styles.primaryBtn} onClick={churn.refetch}>
-            Retry
+            Reload commits
           </button>
         </div>
       )}
 
-      {/* Sizing the interval is one cheap request, so it happens on every
-          change and reports before the per-commit fetch gets going. The
-          warning is information, not a gate: the fetch runs either way and the
-          charts fill in as commits land. */}
-      {!churn.error && churn.mayExceedRateLimit && (
-        <div style={{ ...styles.panel, ...styles.panelWarning }}>
-          <h3 style={styles.panelTitle}>
-            That is a lot of commits for one interval
-          </h3>
-          <p style={styles.panelText}>
-            This interval needs about{" "}
-            {churn.requiredRequests?.toLocaleString()} commit
-            {churn.requiredRequests === 1 ? "" : "s"} that have not been read
-            before, and GitHub returns a commit's file list one commit at a
-            time. Your hourly budget has{" "}
-            {churn.rateLimit?.remaining.toLocaleString()} of{" "}
-            {churn.rateLimit?.limit.toLocaleString()} requests left
-            {churn.rateLimit
-              ? `, resetting at ${new Date(churn.rateLimit.resetAt).toLocaleTimeString()}`
-              : ""}
-            , so the fetch may run out before it finishes.
-          </p>
-          <p style={styles.panelText}>
-            Nothing is lost if it does: everything read is kept, the charts
-            below build up as the commits arrive, and picking up again after the
-            reset only fetches what is still missing. A narrower interval gets
-            you a complete answer sooner.
-          </p>
-        </div>
+      {/* A warning, not a gate: the fetch can start either way. */}
+      {!churn.error && churn.mayExceedRateLimit && !data?.rateLimited && rateLimit && (
+        <p style={{ ...styles.panel, ...styles.panelWarning }}>
+          This needs about {churn.requiredRequests?.toLocaleString()} GitHub API
+          requests. You have {rateLimit.remaining.toLocaleString()} left until{" "}
+          {clockTime(rateLimit.resetAt)}. Pick a shorter interval to load it all now.
+        </p>
       )}
 
       {!churn.error && data?.rateLimited && (
-        <div style={{ ...styles.panel, ...styles.panelWarning }}>
-          <h3 style={styles.panelTitle}>The hourly budget ran out</h3>
-          <p style={styles.panelText}>
-            {data.resolved.toLocaleString()} of {data.needed.toLocaleString()}{" "}
-            commits were read before GitHub stopped answering, and those are
-            what the charts below show. The budget resets at{" "}
-            {churn.rateLimit
-              ? new Date(churn.rateLimit.resetAt).toLocaleTimeString()
-              : "the top of the hour"}
-            ; everything already read is cached, so continuing then costs only
-            the remaining {(data.needed - data.resolved).toLocaleString()}.
-          </p>
-          <button style={styles.primaryBtn} onClick={churn.refetch}>
-            Try again
-          </button>
-        </div>
+        <p style={{ ...styles.panel, ...styles.panelWarning }}>
+          GitHub's hourly request limit is used up. The charts show{" "}
+          {data.resolved.toLocaleString()} of {data.needed.toLocaleString()} commits.
+          {rateLimit
+            ? ` You can load the rest after ${clockTime(rateLimit.resetAt)}.`
+            : " You can load the rest in an hour."}
+        </p>
       )}
 
-      {/* Nothing has been read yet and nothing is on its way. Say what the
-          button will do rather than showing empty charts. */}
-      {!churn.error && !churn.started && !aggregate && !emptyScope && !churn.isCounting && (
-        <div
-          style={{
-            ...styles.panel,
-            ...styles.panelWithFolder,
-            ...(isMobile ? styles.panelWithFolderMobile : {}),
-          }}
-        >
-          {/* An empty folder, until the commits are read: hover fans its
-              cards out and a click lifts them. Decoration, not a control. */}
-          <FolderComponent
-            color={prefersDark ? "white" : "black"}
-            size="sm"
-            aria-hidden
-            style={styles.folderArt}
-          />
-          <div style={styles.panelBody}>
-            <h3 style={styles.panelTitle}>Ready when you are</h3>
-            <p style={styles.panelText}>
-              {estimateHeadline}. Press <strong>{fetchButtonLabel}</strong> above to
-              read them; the tiles, charts and table build up as the commits
-              arrive. Nothing is fetched until you ask.
-            </p>
-          </div>
-        </div>
+      {!churn.error && nothingToFetch && prefix === "" && (
+        <p style={styles.note}>No commits in this interval</p>
       )}
 
       {!churn.error && emptyScope && suggestions && (
         <div style={styles.panel}>
           <h3 style={styles.panelTitle}>
-            Nothing has ever lived under <code style={styles.noteCode}>{prefix}</code>
+            No folder <code style={styles.noteCode}>{prefix}</code> on {branch}
           </h3>
-          <p style={styles.panelText}>
-            No commit on <strong>{branch}</strong> touched that path, and it is
-            not at the branch tip either.{" "}
-            {suggestions.paths.length > 0
-              ? `Here is what sits ${
-                  suggestions.parent === ""
-                    ? "at the repository root"
-                    : `under ${suggestions.parent}/`
-                } instead:`
-              : "Try another path."}
-          </p>
           <div style={styles.suggestions}>
             {suggestions.paths.map((path) => (
               <button
@@ -842,138 +620,31 @@ export default function FolderChurnView({
               style={{ ...styles.suggestion, ...styles.suggestionRoot }}
               onClick={() => setParam({ path: null })}
             >
-              ← Back to repo root
+              Repository root
             </button>
           </div>
         </div>
       )}
 
-      {!churn.error && emptyScope === false && emptyInInterval && (
-        <div style={styles.panel}>
-          <h3 style={styles.panelTitle}>
-            <code style={styles.noteCode}>{prefix}/</code> exists, but nothing under
-            it changed in this interval
-          </h3>
-          <p style={styles.panelText}>
-            The folder is there at the tip of <strong>{branch}</strong>; no commit
-            in the selected interval touched it. Widen the interval to find when
-            it last moved.
-          </p>
-        </div>
+      {!churn.error && emptyInInterval && (
+        <p style={styles.note}>
+          No commits changed <code style={styles.noteCode}>{prefix}/</code> in this
+          interval
+        </p>
       )}
 
       {!churn.error && aggregate && pathExists && pathHadChurn && (
         <>
-          {/* The charts are built from whatever has arrived, always — the
-              progress strip says so rather than hiding them behind a spinner. */}
-          {churn.isStreaming && data && (
-            <div
-              style={{
-                ...styles.progressPanel,
-                ...(isMobile ? styles.progressPanelMobile : {}),
-              }}
-            >
-              {/* On a phone the budget moves under the bar: beside the text it
-                  would squeeze the count into a column a few words wide. */}
-              <div style={styles.progressRow}>
-                <span style={styles.progressText}>
-                  Reading commits — {data.resolved.toLocaleString()} of{" "}
-                  {data.needed.toLocaleString()}
-                  {!isMobile && (
-                    <>
-                      {data.fromCache > 0 &&
-                        ` (${data.fromCache.toLocaleString()} already cached)`}
-                      . The charts below grow as they arrive.
-                    </>
-                  )}
-                </span>
-                <span style={styles.progressRight}>
-                  {!isMobile && (
-                    <BudgetReadout
-                      rateLimit={churn.rateLimit}
-                      needed={data.needed - data.resolved}
-                      compact
-                    />
-                  )}
-                  <span style={styles.progressPercent}>
-                    <AnimatedCounter value={progress} duration={0.4} suffix="%" />
-                  </span>
-                </span>
-              </div>
-              <div style={styles.progressTrack}>
-                <div style={{ ...styles.progressFill, width: `${progress}%` }} />
-              </div>
-              {isMobile && (
-                <div style={styles.progressMeta}>
-                  {data.fromCache > 0 && (
-                    <span>{data.fromCache.toLocaleString()} already cached</span>
-                  )}
-                  {data.fromCache > 0 && churn.rateLimit && <span aria-hidden="true">·</span>}
-                  <BudgetReadout
-                    rateLimit={churn.rateLimit}
-                    needed={data.needed - data.resolved}
-                    compact
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
           {!churn.isStreaming && data && data.failed > 0 && (
             <p style={styles.note}>
               {data.failed.toLocaleString()} commit
-              {data.failed === 1 ? "" : "s"} could not be read and{" "}
-              {data.failed === 1 ? "is" : "are"} left out of these numbers.
+              {data.failed === 1 ? "" : "s"} could not be loaded
             </p>
           )}
 
-          <div style={tilesStyle}>
-            <div style={tileStyle}>
-              <div style={styles.tileLabel}>Commits</div>
-              <div style={tileValueStyle}>
-                <AnimatedCounter value={aggregate.commitsInInterval} />
-              </div>
-              <div style={styles.tileHint}>
-                touching {folderLabel}, of{" "}
-                {aggregate.branchCommitsInInterval.toLocaleString()} on {branch}
-                {data && data.mergesSkipped > 0
-                  ? ` (${data.mergesSkipped.toLocaleString()} merge${
-                      data.mergesSkipped === 1 ? "" : "s"
-                    } skipped)`
-                  : ""}
-              </div>
-            </div>
-            <div style={tileStyle}>
-              <div style={styles.tileLabel}>Folders modified</div>
-              <div style={tileValueStyle}>
-                <AnimatedCounter value={aggregate.folders.length} />
-              </div>
-              <div style={styles.tileHint}>directly under {folderLabel}</div>
-            </div>
-            <div style={tileStyle}>
-              <div style={styles.tileLabel}>Busiest folder</div>
-              <div style={tileValueStyle} title={busiest?.folder ?? ""}>
-                {busiest?.folder ?? "—"}
-              </div>
-              <div style={styles.tileHint}>
-                {busiest
-                  ? `${measureOf(busiest, measure).toLocaleString()} ${measureLabel}`
-                  : "nothing changed"}
-              </div>
-            </div>
-            <div style={tileStyle}>
-              <div style={styles.tileLabel}>Folders per commit</div>
-              <div style={tileValueStyle}>
-                <AnimatedCounter value={avgFolders} decimals={2} />
-              </div>
-              <div style={styles.tileHint}>average, counting each folder once</div>
-            </div>
-          </div>
-
           {capNotice && (
             <p style={styles.note}>
-              The trend chart holds {CHURN_MAX_SERIES} folders at a time — remove
-              one before adding another, so every line keeps a colour of its own.
+              The chart holds {CHURN_MAX_SERIES} folders. Remove one to add another.
             </p>
           )}
 
@@ -981,7 +652,6 @@ export default function FolderChurnView({
             buckets={aggregate.buckets}
             series={series}
             measure={measure}
-            partialNotes={partialBucketNotes(aggregate.buckets)}
             onRemoveSeries={toggleFolder}
           />
 
@@ -991,68 +661,6 @@ export default function FolderChurnView({
             colorFor={colorFor}
             onToggle={toggleFolder}
           />
-
-          <section style={styles.card}>
-            <div style={styles.cardHeader}>
-              <h3 style={styles.cardTitle}>The same numbers, as a table</h3>
-              <p style={styles.cardSubtitle}>
-                Commits count a folder once each; files and lines add up every
-                change inside it. Click a row to chart it.
-              </p>
-            </div>
-            <div style={styles.tableWrap}>
-              <table style={styles.table}>
-                <thead>
-                  <tr>
-                    <th style={styles.th}>Folder</th>
-                    <th style={{ ...styles.th, ...styles.thNumeric }}>Commits</th>
-                    <th style={{ ...styles.th, ...styles.thNumeric }}>Files changed</th>
-                    <th style={{ ...styles.th, ...styles.thNumeric }}>Lines changed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {aggregate.folders.map((folder) => {
-                    const color = colorFor(folder.folder);
-                    return (
-                      <tr
-                        key={folder.folder}
-                        className="churn-table-row"
-                        style={{ cursor: "pointer" }}
-                        onClick={() => toggleFolder(folder.folder)}
-                      >
-                        <td style={styles.td}>
-                          <span style={styles.folderCell}>
-                            <span
-                              style={
-                                color
-                                  ? { ...styles.swatchDot, background: color }
-                                  : styles.swatchDotEmpty
-                              }
-                            />
-                            <span>
-                              {isSyntheticBucket(folder.folder)
-                                ? folder.folder
-                                : (bucketPath(folder.folder, prefix) ?? folder.folder)}
-                            </span>
-                            {folder.gone && <span style={styles.goneBadge}>GONE</span>}
-                          </span>
-                        </td>
-                        <td style={{ ...styles.td, ...styles.tdNumeric }}>
-                          {folder.commits.toLocaleString()}
-                        </td>
-                        <td style={{ ...styles.td, ...styles.tdNumeric }}>
-                          {folder.files.toLocaleString()}
-                        </td>
-                        <td style={{ ...styles.td, ...styles.tdNumeric }}>
-                          {folder.lines.toLocaleString()}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
         </>
       )}
     </div>

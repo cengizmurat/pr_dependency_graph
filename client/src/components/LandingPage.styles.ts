@@ -5,8 +5,7 @@ export const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     minHeight: "100vh",
     padding: 16,
-    background:
-      "linear-gradient(135deg, var(--color-gradient-from) 0%, var(--color-gradient-to) 100%)",
+    background: "var(--color-page-bg)",
     fontFamily:
       '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif',
   },
@@ -25,23 +24,26 @@ export const styles: Record<string, React.CSSProperties> = {
   title: {
     color: "var(--color-text)",
     fontSize: 28,
-    margin: "0 0 8px",
+    margin: "0 0 28px",
     fontWeight: 600,
   },
   titleMobile: {
     fontSize: 23,
   },
-  subtitle: {
-    color: "var(--color-text-secondary)",
-    fontSize: 15,
-    margin: "0 0 32px",
+  spinner: {
+    display: "flex",
+    justifyContent: "center",
   },
   form: {
     display: "flex",
     gap: 8,
   },
+  formMobile: {
+    flexDirection: "column" as const,
+  },
   input: {
-    flex: 1,
+    flex: "1 1 auto",
+    minWidth: 0,
     padding: "10px 14px",
     fontSize: 15,
     borderRadius: 6,
@@ -68,17 +70,10 @@ export const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     fontWeight: 500,
     borderRadius: 6,
-    border: "1px solid var(--color-border)",
+    border: "none",
     background: "transparent",
     color: "var(--color-text-secondary)",
     cursor: "pointer",
-  },
-  disclaimer: {
-    color: "var(--color-text-secondary)",
-    fontSize: 12,
-    fontStyle: "italic",
-    marginTop: 10,
-    marginBottom: 0,
   },
   error: {
     color: "var(--color-error)",
@@ -107,8 +102,6 @@ export const styles: Record<string, React.CSSProperties> = {
     margin: "20px 0 12px",
     color: "var(--color-text-secondary)",
     fontSize: 12,
-    textTransform: "uppercase" as const,
-    letterSpacing: 0.5,
   },
   dividerLine: {
     flex: 1,
@@ -123,11 +116,6 @@ export const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
     padding: 0,
     textDecoration: "underline",
-  },
-  advancedSection: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTop: "1px solid var(--color-border)",
   },
   repoPickerSection: {
     marginBottom: 8,

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { FolderTotals, Measure } from "../folderChurn";
 import { MEASURE_LABELS, measureOf } from "../folderChurn";
 import {
@@ -17,10 +17,16 @@ const GUTTER_MAX_FRACTION = 0.42;
 // Room at the right of a bar for its value.
 const VALUE_W = 62;
 const LABEL_FONT = `11px ${CHART_FONT_STACK}`;
-const GONE_BADGE_W = 42;
+const DELETED_BADGE_W = 54;
+// The square at the start of a row: filled with the line's colour while the
+// folder is on the chart, empty while it is not.
+const MARK_SIZE = 9;
+const LABEL_X = 20;
+const FIRST_ROWS = 15;
+const MORE_ROWS = 50;
 
 export default function ChurnBarChart({
-  folders,
+  folders: allFolders,
   measure,
   colorFor,
   onToggle,
@@ -33,15 +39,20 @@ export default function ChurnBarChart({
 }) {
   const [containerRef, containerWidth] = useContainerWidth();
   const width = Math.max(containerWidth, 320);
+  const [visibleRows, setVisibleRows] = useState(FIRST_ROWS);
+  const folders = useMemo(
+    () => allFolders.slice(0, visibleRows),
+    [allFolders, visibleRows],
+  );
 
   const gutter = useMemo(() => {
     const widest = folders.reduce(
       (max, f) =>
-        Math.max(max, measureText(f.folder, LABEL_FONT) + (f.gone ? GONE_BADGE_W : 0)),
+        Math.max(max, measureText(f.folder, LABEL_FONT) + (f.gone ? DELETED_BADGE_W : 0)),
       0,
     );
     return Math.min(
-      Math.max(GUTTER_MIN, widest + 12),
+      Math.max(GUTTER_MIN, widest + LABEL_X + 10),
       Math.round(width * GUTTER_MAX_FRACTION),
     );
   }, [folders, width]);
@@ -55,19 +66,13 @@ export default function ChurnBarChart({
     <section style={styles.card}>
       <div style={styles.cardHeader}>
         <h3 style={styles.cardTitle}>
-          Every folder in the interval{" "}
-          <span style={styles.cardCount}>({folders.length})</span>
+          Folders by {measureLabel}
         </h3>
-        <p style={styles.cardSubtitle}>
-          Click a bar to add or remove that folder from the trend chart above.
-          Charted folders carry their series colour; the rest stay grey, because
-          folders are names rather than amounts.
-        </p>
       </div>
 
       <div ref={containerRef} style={styles.barBody}>
         {folders.length === 0 ? (
-          <p style={styles.emptyChart}>No folder was modified in this interval.</p>
+          <p style={styles.emptyChart}>No folders changed in this interval</p>
         ) : (
           <svg width={width} height={height} role="list">
             {folders.map((folder, i) => {
@@ -98,44 +103,50 @@ export default function ChurnBarChart({
                     y={y}
                     width={width}
                     height={ROW_H}
-                    rx={3}
                   />
                   <title>
-                    {`${folder.folder}\n${folder.commits} commits · ${folder.files} files changed · ${folder.lines} lines changed${
-                      folder.gone ? "\nNo longer present at the branch tip" : ""
+                    {`${folder.folder}\n${folder.commits.toLocaleString()} commits\n${folder.files.toLocaleString()} files changed\n${folder.lines.toLocaleString()} lines changed${
+                      folder.gone ? "\nDeleted from the branch" : ""
                     }`}
                   </title>
+                  <rect
+                    className="churn-bar-mark"
+                    x={4}
+                    y={y + (ROW_H - MARK_SIZE) / 2}
+                    width={MARK_SIZE}
+                    height={MARK_SIZE}
+                    fill={charted ?? "transparent"}
+                    stroke={charted ?? "var(--color-text-secondary)"}
+                  />
                   <text
                     className="churn-bar-label"
-                    x={4}
+                    x={LABEL_X}
                     y={y + ROW_H / 2 + 4}
-                    fontWeight={charted ? 600 : 400}
                   >
                     {truncateToWidth(
                       folder.folder,
-                      gutter - 12 - (folder.gone ? GONE_BADGE_W : 0),
+                      gutter - LABEL_X - 8 - (folder.gone ? DELETED_BADGE_W : 0),
                       LABEL_FONT,
                     )}
                   </text>
                   {folder.gone && (
                     <g>
                       <rect
-                        x={gutter - GONE_BADGE_W - 4}
+                        x={gutter - DELETED_BADGE_W - 4}
                         y={y + ROW_H / 2 - 7}
-                        width={GONE_BADGE_W - 6}
+                        width={DELETED_BADGE_W - 6}
                         height={14}
                         rx={7}
                         fill="var(--churn-gone-bg)"
                       />
                       <text
-                        x={gutter - GONE_BADGE_W - 4 + (GONE_BADGE_W - 6) / 2}
+                        x={gutter - DELETED_BADGE_W - 4 + (DELETED_BADGE_W - 6) / 2}
                         y={y + ROW_H / 2 + 3}
                         textAnchor="middle"
-                        fontSize={9}
-                        fontWeight={700}
+                        fontSize={10}
                         fill="var(--churn-gone-text)"
                       >
-                        GONE
+                        Deleted
                       </text>
                     </g>
                   )}
@@ -145,7 +156,6 @@ export default function ChurnBarChart({
                     y={y + (ROW_H - BAR_H) / 2}
                     width={barW}
                     height={BAR_H}
-                    rx={2}
                     fill={charted ?? "var(--churn-bar-neutral)"}
                   />
                   <text
@@ -159,6 +169,15 @@ export default function ChurnBarChart({
               );
             })}
           </svg>
+        )}
+        {allFolders.length > visibleRows && (
+          <button
+            type="button"
+            style={styles.showMoreBtn}
+            onClick={() => setVisibleRows((n) => n + MORE_ROWS)}
+          >
+            Show more folders
+          </button>
         )}
       </div>
     </section>

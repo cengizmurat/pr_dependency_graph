@@ -39,7 +39,7 @@ function ageTitle(pr: PRNode): string {
   if (pr.stateChangedAt === pr.createdAt) return opened;
   const changed = new Date(pr.stateChangedAt).toLocaleString();
   const label = pr.isDraft ? "Converted to draft" : "Ready for review";
-  return `${label} ${changed} — ${opened}`;
+  return `${label} ${changed}, ${opened}`;
 }
 
 // Where a part of the card is still loading, a spinner; where it could not be
@@ -161,7 +161,7 @@ function StackBadge({ stack }: { stack: PRStack }) {
 
   return (
     <span
-      title={`Stack #${stack.number} — layer ${stack.position} of ${stack.size}`}
+      title={`Layer ${stack.position} of ${stack.size} in stack #${stack.number}`}
       style={{ ...badgeStyles.box, ...badgeStyles.stackBox, borderColor: color }}
     >
       <svg width="12" height="12" viewBox="0 0 16 16" fill={color} style={{ flexShrink: 0 }}>
@@ -200,8 +200,8 @@ function UpdateBadge({
         isUpdating
           ? "Updating branch…"
           : isStacked
-            ? `${behindLabel} — a stacked PR is rebased from its own stack, open the pull request to rebase it`
-            : `${behindLabel} — click to update branch`
+            ? `${behindLabel}. Open the pull request to rebase its stack`
+            : `${behindLabel}. Click to update branch`
       }
       disabled={isUpdating}
       onClick={
@@ -249,7 +249,7 @@ function FocusBadge({
   return (
     <button
       type="button"
-      title={`Focus on PR #${prNumber} and the PRs stacked on it — the page link then opens this view`}
+      title={`Focus on PR #${prNumber} and the PRs stacked on it`}
       aria-label={`Focus on PR #${prNumber} and the PRs stacked on it`}
       onClick={(evt) => {
         evt.stopPropagation();

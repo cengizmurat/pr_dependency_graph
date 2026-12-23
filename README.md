@@ -22,13 +22,12 @@ npm run dev
 # Open http://localhost:5173
 ```
 
-Go to your browser, sign in with GitHub (or paste a personal access token in the Advanced section), then enter a repository in `owner/repo` format.
+Go to your browser, sign in with GitHub (or use a personal access token), then enter a repository in `owner/repo` format.
 
 ## UI Components
 
-The tab bar, the rolling PR count in the header, the announcement pager, the
-loading orbs, the workflows list and the folder on the churn tab are built
-from [Rare UI](https://rareui.com) components (MIT, by
+The tab bar, the rolling PR count in the header, the announcement pager and the
+workflows list are built from [Rare UI](https://rareui.com) components (MIT, by
 Swami Malode). They are copied into `client/src/components/ui/` the shadcn
 way, so the code is part of this repository: the Next.js imports are swapped
 for react-router, and every colour they paint with resolves to the app's own
@@ -40,19 +39,16 @@ styles. Every animation in these components honours `prefers-reduced-motion`.
 | Component | Where it is used |
 | --- | --- |
 | Gooey Nav | The Pull requests / Workflows / Folder churn tab bar |
-| Animated Counter | The `N of M open PRs` count, the churn stat tiles and the fetch progress |
+| Animated Counter | The `N of M open PRs` count |
 | Step Player | The pager of the new-feature popup |
-| Matrix Orb | The loading state of the graph and of the sign-in callback |
-| Fluid Orb | The home page |
 | Hook Sidebar | The workflows list, with a run list opening under the selected workflow |
-| Folder Component | The churn tab before anything has been fetched |
 
 New announcements go in `client/src/components/FeatureAnnouncement/utils.ts`;
 returning users see each unread one once, as a popup.
 
 ## How It Works
 
-1. Sign in with GitHub via the OAuth App web flow (or paste a personal access token under "Advanced").
+1. Sign in with GitHub via the OAuth App web flow (or use a personal access token).
 2. Enter a GitHub `owner/repo`.
 3. The app fetches all open PRs directly from the GitHub GraphQL API.
 4. Stacked PR dependencies are detected: if PR-B's base branch matches PR-A's head branch, PR-B depends on PR-A.
@@ -76,7 +72,7 @@ background tab, or a window behind another one) is held back until the window
 gets focus. Then it plays in steps:
 
 1. The cards about to change state (draft or ready, a new review state, a
-   conflict, falling behind) or to leave the graph glow for 3 seconds.
+   conflict, falling behind) or to leave the graph get an outline for 3 seconds.
 2. The cards that leave fade out, and their places stay empty for a moment.
 3. The other cards slide into the empty places, the changed cards take their
    new state, and new cards grow in, stack by stack.
@@ -104,13 +100,13 @@ goes deeper, and an empty box means the repository root. `src`, `/src`, `./src/`
 and `src//` all name the same folder, and a leading dot is kept, so `.github` is
 a folder like any other. Files sitting directly in the folder rather than in a
 subfolder get their own bucket, `(root files)` at the root and `(direct files)`
-deeper down. A folder that no longer exists at the branch tip is badged `GONE`
+deeper down. A folder that no longer exists at the branch tip is badged `Deleted`
 rather than hidden — it was real churn at the time.
 
 The box completes from every directory the history knows about, listed
 top-down rather than as one flat alphabet: shallowest folders first, and within
 each level the ones still at the branch tip ahead of the ones that only live in
-the history, which are marked `(gone)`. Picking one fills in its plain path —
+the history, which are marked `(deleted)`. Picking one fills in its plain path —
 the marker is a label, never part of what you typed.
 
 Two folder views are not a breakdown of each other. A change to
@@ -119,7 +115,7 @@ Two folder views are not a breakdown of each other. A change to
 The trend chart is a set of separate lines for the same reason: one commit
 touches several folders, so stacking them would draw a total that does not
 exist. A colour belongs to a folder from the moment it joins the chart until it
-leaves it, so changing the interval, branch, measure or bucket size never
+leaves it, so changing the interval, branch, measure or grouping never
 repaints a line that is already drawn.
 
 Merge commits are skipped: their file changes are already attributed to the
@@ -130,8 +126,7 @@ the one it joined.
 ### Nothing Is Read Until You Ask
 
 The tab never fetches on its own. Under the controls sits a button saying
-exactly what pressing it will cost — `Fetch 48 commits` — with the count beside
-it, and until it is pressed not a single commit has been read.
+exactly what pressing it will cost, `Fetch 48 commits`, and until it is pressed not a single commit has been read.
 
 That count is re-derived whenever an input that changes it is touched. It costs
 one GraphQL request: the history query reports a `totalCount` for the branch,
@@ -141,17 +136,15 @@ settles on the number of requests that will actually reach GitHub rather than
 the number of commits in the window. Where a window is all cache, it opens on
 its own — there is nothing to ask about.
 
-The estimate is weighed against what is left of the hourly budget, shown beside
-it: how many requests remain of the limit, when the window resets and how long
-that is. The first reading comes from `GET /rate_limit`, an endpoint that is
-itself free. After that the counter follows the fetch request by request,
-because every REST response states the budget it was charged against — so
-watching it move costs nothing. It is picked out in a warning colour whenever
-what remains cannot cover what is pending, and the same figure sits next to the
-progress bar while commits are being read.
+The estimate is weighed against what is left of the hourly budget. A warning
+appears only when the fetch may not fit, and hovering the button shows how many
+requests remain and when the window resets. The first reading comes from
+`GET /rate_limit`, an endpoint that is itself free. After that the counter
+follows the fetch request by request, because every REST response states the
+budget it was charged against.
 
 Once running, the charts are built from whatever has arrived, growing as
-commits land, with a progress strip above them saying how much is still to
+commits land, with a progress bar next to the button saying how much is still to
 come. If the budget runs out mid-fetch, the reading stops there rather than
 retrying into a wall an hour wide, and everything read so far stays on screen.
 

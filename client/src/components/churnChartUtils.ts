@@ -60,9 +60,9 @@ export function niceStep(max: number, maxTicks: number): number {
 
 export function axisTicks(max: number, maxTicks: number): number[] {
   const step = niceStep(max, maxTicks);
-  const ticks: number[] = [];
-  for (let value = 0; value <= max + step / 2; value += step) ticks.push(value);
-  return ticks;
+  // The last tick sits at or above the maximum, so no value leaves the plot.
+  const count = Math.max(1, Math.ceil(max / step));
+  return Array.from({ length: count + 1 }, (_, i) => i * step);
 }
 
 export function formatCount(value: number): string {
