@@ -36,21 +36,6 @@ export default function FeatureAnnouncementPopup() {
   );
 }
 
-function Sparkle() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="currentColor"
-      aria-hidden
-      className="shrink-0 text-(--color-branch)"
-    >
-      <path d="M8 0l1.79 6.21L16 8l-6.21 1.79L8 16l-1.79-6.21L0 8l6.21-1.79z" />
-    </svg>
-  );
-}
-
 function FeatureAnnouncementDialog({
   announcement,
   position,
@@ -93,7 +78,7 @@ function FeatureAnnouncementDialog({
       <motion.div
         role="dialog"
         aria-modal="true"
-        aria-label="New feature"
+        aria-label={announcement.title}
         className="flex w-[400px] max-w-[calc(100vw-40px)] flex-col gap-4 rounded-2xl border border-line bg-popover p-5 text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.35)]"
         initial={{ opacity: 0, scale: 0.95, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -102,14 +87,8 @@ function FeatureAnnouncementDialog({
           reduced ? { duration: 0 } : { type: "spring", stiffness: 380, damping: 30 }
         }
       >
-        <div className="flex items-center gap-2">
-          <Sparkle />
-          <span className="text-[15px] font-semibold">New feature</span>
-          {multiple && (
-            <span className="text-xs font-medium text-muted-foreground">
-              {position} / {total}
-            </span>
-          )}
+        <div className="flex items-start gap-2">
+          <h2 className="text-[15px] font-semibold">{announcement.title}</h2>
           <button
             type="button"
             onClick={onDismiss}
@@ -134,7 +113,6 @@ function FeatureAnnouncementDialog({
               exit={{ opacity: 0, x: -16 }}
               transition={{ duration: reduced ? 0 : 0.18, ease: EASE }}
             >
-              <div className="text-sm font-semibold">{announcement.title}</div>
               <p className="text-[13px] leading-relaxed text-muted-foreground">
                 {announcement.description}
               </p>
@@ -161,7 +139,7 @@ function FeatureAnnouncementDialog({
             onClick={onDismiss}
             className="cursor-pointer rounded-lg bg-(--color-button-bg) px-4 py-1.5 text-[13px] font-semibold text-(--color-button-text) outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
-            {isLast ? "Got it" : "Next"}
+            {isLast ? "Close" : "Next"}
           </button>
         </div>
       </motion.div>

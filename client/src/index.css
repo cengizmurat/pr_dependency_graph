@@ -30,8 +30,6 @@
   color-scheme: light dark;
 
   --color-page-bg: #ffffff;
-  --color-gradient-from: #f0f3f6;
-  --color-gradient-to: #ffffff;
   --color-card-bg: #f6f8fa;
   --color-header-bg: #f6f8fa;
   --color-overlay-bg: #ffffff;
@@ -67,9 +65,6 @@
   --color-shadow: rgba(0, 0, 0, 0.1);
 
   /* Workflow run timeline (gantt) */
-  --gantt-band-a: rgba(102, 102, 255, 0.11);
-  --gantt-band-b: transparent;
-  --gantt-band-c: rgba(255, 244, 0, 0.13);
   --gantt-bar: #5865c9;
   --gantt-bar-ink: #ffffff;
   --gantt-bar-failed: #d1372f;
@@ -95,21 +90,16 @@
   /* Folders not on the trend chart are nominal categories with no value to
      encode, so their bars stay a neutral grey rather than a colour ramp. */
   --churn-bar-neutral: #c2c8d0;
-  --churn-bar-neutral-hover: #a8b1bc;
   --churn-grid: rgba(110, 118, 129, 0.3);
   --churn-tile-bg: #f6f8fa;
   --churn-gone-bg: #fff1e5;
   --churn-gone-text: #953800;
   --churn-warn-bg: #fff8c5;
-  --churn-warn-border: #d4a72c;
-  --churn-budget-short: #bc4c00;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --color-page-bg: #0d1117;
-    --color-gradient-from: #0d1117;
-    --color-gradient-to: #161b22;
     --color-card-bg: #1c2128;
     --color-header-bg: #161b22;
     --color-overlay-bg: #161b22;
@@ -144,9 +134,6 @@
     --color-shadow: rgba(0, 0, 0, 0.4);
 
     /* Workflow run timeline (gantt) */
-    --gantt-band-a: rgba(125, 136, 226, 0.14);
-    --gantt-band-b: transparent;
-    --gantt-band-c: rgba(255, 244, 0, 0.07);
     --gantt-bar: #7d88e2;
     --gantt-bar-ink: #0d1117;
     --gantt-bar-failed: #e8635c;
@@ -167,14 +154,11 @@
     --churn-series-8: #e66767;
 
     --churn-bar-neutral: #3d444d;
-    --churn-bar-neutral-hover: #545d68;
     --churn-grid: rgba(139, 148, 158, 0.25);
     --churn-tile-bg: #161b22;
     --churn-gone-bg: #2b1d12;
     --churn-gone-text: #db9a63;
     --churn-warn-bg: #272115;
-    --churn-warn-border: #7d6a2b;
-    --churn-budget-short: #e09b5a;
   }
 }
 
@@ -232,25 +216,13 @@ body {
   to { transform: rotate(360deg); }
 }
 
-/* The CI time usage progress bar: moving stripes, so the bar shows the app
-   is working even while a slow request keeps its width still. */
-@keyframes usage-progress-stripes {
-  to { background-position: 24px 0; }
-}
-
-.usage-progress-fill {
-  background-color: var(--color-link);
-  background-image: linear-gradient(
-    -45deg,
-    rgba(255, 255, 255, 0.28) 25%,
-    transparent 25%,
-    transparent 50%,
-    rgba(255, 255, 255, 0.28) 50%,
-    rgba(255, 255, 255, 0.28) 75%,
-    transparent 75%
-  );
-  background-size: 24px 24px;
-  animation: usage-progress-stripes 0.8s linear infinite;
+.info-tip {
+  display: inline-flex;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: help;
 }
 
 .contributor-dropdown-item:hover {
@@ -258,16 +230,6 @@ body {
 }
 
 /* --- Workflow run timeline (gantt) --- */
-
-.gantt-title {
-  font-size: 14px;
-  font-weight: 600;
-  fill: var(--color-text);
-}
-
-.gantt-band-0 { fill: var(--gantt-band-a); }
-.gantt-band-1 { fill: var(--gantt-band-b); }
-.gantt-band-2 { fill: var(--gantt-band-c); }
 
 .gantt-section-label {
   font-size: 11px;
@@ -356,8 +318,6 @@ body {
   stroke: var(--color-text-secondary);
   stroke-opacity: 0.35;
   stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .runtime-point {
@@ -371,12 +331,12 @@ body {
 .runtime-point:focus-visible .runtime-hit {
   fill: var(--gantt-row-hover);
 }
-.runtime-dot {
+.runtime-mark {
   stroke: var(--color-page-bg);
   stroke-width: 1.5;
 }
-.runtime-point:hover .runtime-dot,
-.runtime-point:focus-visible .runtime-dot {
+.runtime-point:hover .runtime-mark,
+.runtime-point:focus-visible .runtime-mark {
   stroke: var(--color-link);
 }
 
@@ -400,8 +360,6 @@ body {
 .churn-line {
   fill: none;
   stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .churn-endpoint-label {
@@ -435,28 +393,9 @@ body {
   fill: var(--color-text-secondary);
 }
 
-.churn-table-row:hover {
-  background: var(--color-border-subtle);
-}
-
 .churn-suggestion:hover {
   background: var(--color-border-subtle);
   border-color: var(--color-link);
-}
-
-/* The "How it works" fold on the churn tab: no browser marker, a chevron
-   that turns when it is open. */
-.churn-help-summary::-webkit-details-marker {
-  display: none;
-}
-.churn-help-summary:hover {
-  color: var(--color-text);
-}
-.churn-help-chevron {
-  transition: transform 0.15s;
-}
-details[open] > .churn-help-summary .churn-help-chevron {
-  transform: rotate(180deg);
 }
 
 .churn-legend-item {
@@ -466,5 +405,5 @@ details[open] > .churn-help-summary .churn-help-chevron {
   padding: 0;
 }
 .churn-legend-item:hover {
-  text-decoration: line-through;
+  color: var(--color-link);
 }

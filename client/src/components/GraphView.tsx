@@ -123,7 +123,7 @@ function GraphCanvas({
   // change state are animated when the reader is back to see it.
   //
   // Then the refresh is played in steps: the cards about to change or leave
-  // glow first, the leaving ones fade out, and only then does the graph move
+  // outlined first, the leaving ones fade out, and only then does the graph move
   // to its new state. See useStagedUpdate.
   const staged = useStagedUpdate(useWatchedValue(data));
   const watchedData = staged.data;

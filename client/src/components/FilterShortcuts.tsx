@@ -32,8 +32,7 @@ export default function FilterShortcuts({ viewerLogin }: Props) {
   };
 
   return (
-    <div style={styles.container}>
-      <div style={styles.section}>Shortcuts</div>
+    <div style={styles.container} role="group" aria-label="Shortcuts">
       {SHORTCUT_KEYS.map((key) => (
         <button
           key={key}
@@ -57,7 +56,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: "var(--color-card-bg)",
     border: "1px solid var(--color-border-subtle)",
     borderRadius: 8,
-    padding: "8px 12px",
+    padding: 4,
     fontFamily:
       '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif',
     fontSize: 11,
@@ -67,15 +66,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     alignItems: "stretch",
-    gap: 6,
-    minWidth: 140,
-  },
-  section: {
-    fontWeight: 600,
-    color: "var(--color-text-secondary)",
-    fontSize: 10,
-    textTransform: "uppercase" as const,
-    letterSpacing: 0.5,
+    gap: 2,
   },
   button: {
     display: "flex",
@@ -85,16 +76,15 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     fontWeight: 500,
     borderRadius: 6,
-    border: "1px solid var(--color-border-subtle)",
+    border: "none",
     background: "transparent",
-    color: "var(--color-text-secondary)",
+    color: "var(--color-text)",
     cursor: "pointer",
     textAlign: "left" as const,
-    transition: "background 0.15s, color 0.15s, border-color 0.15s",
+    transition: "background 0.15s, color 0.15s",
   },
   buttonActive: {
-    color: "var(--color-text)",
-    borderColor: "var(--color-link, #58a6ff)",
-    background: "var(--color-border-subtle)",
+    color: "var(--color-link)",
+    background: "color-mix(in srgb, var(--color-link) 14%, transparent)",
   },
 };

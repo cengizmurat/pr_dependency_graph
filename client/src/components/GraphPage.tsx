@@ -7,7 +7,6 @@ import { motion, useReducedMotion } from "motion/react";
 import { fetchViewerLogin, fetchContributors, fetchPRsByDateRange, fetchPullRequestSummary, fetchBehindByCounts, buildDependencyGraph } from "../api";
 import type {
   GraphQLPullRequest,
-  Contributor,
   Orientation,
   PRNode,
   PRStatusFilter,
@@ -43,19 +42,19 @@ import type { DateRange } from "../utils";
 import { useGithubToken } from "../hooks/useGithubToken";
 import { useGeneratedLines } from "../hooks/useGeneratedLines";
 import { useIsMobile } from "../hooks/useIsMobile";
-import { useThemeColor } from "../hooks/useThemeColor";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
-import MatrixOrb from "@/components/ui/matrix-orb";
 import GraphView from "./GraphView";
 import FeatureAnnouncementPopup from "./FeatureAnnouncement";
 import LastUpdated from "./LastUpdated";
+import FilterDropdown, { Avatar, ColorDot, OctIcon } from "./FilterDropdown";
+import type { FilterOption } from "./FilterDropdown";
 import FoldToggle from "./FoldToggle";
-import PageTabs from "./PageTabs";
+import PageTabs, { PR_ICON_PATH } from "./PageTabs";
 import type { PageTab } from "./PageTabs";
 import Spinner from "./Spinner";
 import WorkflowsView from "./WorkflowsView";
 import FolderChurnView from "./FolderChurnView";
-import { styles, dropdownStyles, BANNER_EDGE_GAP } from "./GraphPage.styles";
+import { styles, BANNER_EDGE_GAP } from "./GraphPage.styles";
 
 function looksLikeRepoNotFound(message: string): boolean {
   const m = message.toLowerCase();
@@ -276,9 +275,19 @@ export default function GraphPage() {
   const isMobile = useIsMobile();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [orientation, setOrientation] = useState<Orientation>("horizontal");
-  // The loading orb draws on a canvas, which cannot resolve a var().
-  const accent = useThemeColor("--color-link", "#0969da");
+  const orientation: Orientation =
+    searchParams.get("orientation") === "vertical" ? "vertical" : "horizontal";
+  const toggleOrientation = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (params.get("orientation") === "vertical") params.delete("orientation");
+        else params.set("orientation", "vertical");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
   const reducedMotion = useReducedMotion() ?? false;
   // On a phone the filters are folded away until asked for.
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -587,6 +596,25 @@ export default function GraphPage() {
     return counts;
   }, [allPRs, filters]);
 
+  // Authors with nothing left under the other filters drop out of the menu,
+  // except one that is currently selected: that row has to stay so it can be
+  // switched off again.
+  const authorOptions = useMemo<FilterOption[]>(
+    () =>
+      (contributors ?? [])
+        .filter(
+          (c) => (prCountByAuthor.get(c.login) ?? 0) > 0 || authorFilter.includes(c.login),
+        )
+        .map((c) => ({
+          value: c.login,
+          label: c.login,
+          icon: <Avatar src={c.avatarUrl} />,
+          count: prCountByAuthor.get(c.login) ?? 0,
+        }))
+        .sort((a, b) => b.count - a.count),
+    [contributors, prCountByAuthor, authorFilter],
+  );
+
   // Everyone who appears as a reviewer on at least one PR that clears the other
   // filters, with how many of those PRs are on their plate. Built from the PRs
   // themselves rather than the contributor list because a reviewer need not
@@ -661,12 +689,11 @@ export default function GraphPage() {
   }, [allPRs, filters, labelFilter]);
 
   // Draft/ready split of the PRs the other filters leave, so each status shows
-  // what picking it would put on screen. "All PRs" is the whole pool, which is
-  // also what the two halves add up to.
-  const prCountByStatus = useMemo<Record<PRStatusFilter, number>>(() => {
+  // what picking it would put on screen.
+  const prCountByStatus = useMemo<Record<"ready" | "draft", number>>(() => {
     const pool = filterPRs(allPRs, filters, STATUS_FACET_SKIP);
     const draft = pool.reduce((n, pr) => n + (pr.isDraft ? 1 : 0), 0);
-    return { all: pool.length, ready: pool.length - draft, draft };
+    return { ready: pool.length - draft, draft };
   }, [allPRs, filters]);
 
   // How many PRs each review state would leave on screen. As with the author
@@ -881,7 +908,7 @@ export default function GraphPage() {
                     style={styles.menuToggleBtn}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setOrientation((o) => (o === "horizontal" ? "vertical" : "horizontal"));
+                      toggleOrientation();
                     }}
                   >
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -1064,7 +1091,7 @@ export default function GraphPage() {
         target="_blank"
         rel="noopener noreferrer"
         style={styles.githubLink}
-        title="View on GitHub"
+        title="Source code of this app"
       >
         <svg height="20" width="20" viewBox="0 0 16 16" fill="currentColor">
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
@@ -1078,7 +1105,8 @@ export default function GraphPage() {
   const filterControls = (
     <>
           <RangePicker
-            showTime={!isMobile}
+            showTime={isMobile ? false : { format: "HH:mm" }}
+            format={isMobile ? "YYYY-MM-DD" : "YYYY-MM-DD HH:mm"}
             value={dateRange}
             onChange={(dates) => {
               if (dates && dates[0] && dates[1]) {
@@ -1090,36 +1118,86 @@ export default function GraphPage() {
             size="small"
             style={{ fontSize: 12, flexShrink: 0, ...(isMobile ? { width: "100%" } : {}) }}
           />
-          <ContributorDropdown
-            contributors={contributors ?? []}
-            prCountByAuthor={prCountByAuthor}
+          <FilterDropdown
+            title="Filter by author"
+            allLabel="All authors"
+            allIcon={<OctIcon path={PERSON_ICON_PATH} />}
+            unit="authors"
+            options={authorOptions}
             selected={authorFilter}
             onChange={setAuthorFilter}
             isMobile={isMobile}
           />
-          <ReviewerDropdown
-            reviewers={reviewerOptions}
+          <FilterDropdown
+            title="Filter by reviewer"
+            allLabel="All reviewers"
+            allIcon={<OctIcon path={EYE_ICON_PATH} />}
+            unit="reviewers"
+            emptyText="No reviewers on these PRs"
+            options={reviewerOptions.map((r) => ({
+              value: r.login,
+              label: r.login,
+              icon: <Avatar src={r.avatarUrl} />,
+              count: r.count,
+            }))}
             selected={reviewerFilter}
             onChange={setReviewerFilter}
             isMobile={isMobile}
           />
-          <LabelDropdown
-            labels={labelOptions}
+          <FilterDropdown
+            title="Filter by label"
+            allLabel="All labels"
+            allIcon={<OctIcon path={TAG_ICON_PATH} />}
+            unit="labels"
+            emptyText="No labels on these PRs"
+            options={labelOptions.map((l) => ({
+              value: l.name,
+              label: l.name,
+              icon: l.color ? <ColorDot color={`#${l.color}`} /> : <OctIcon path={TAG_ICON_PATH} />,
+              count: l.count,
+            }))}
             selected={labelFilter}
             onChange={setLabelFilter}
             isMobile={isMobile}
           />
-          <StatusDropdown
-            selected={statusFilter}
-            onChange={setStatusFilter}
+          <FilterDropdown
+            title="Filter by status"
+            allLabel="All statuses"
+            allIcon={<OctIcon path={PR_ICON_PATH} />}
+            unit="statuses"
+            single
+            options={[
+              {
+                value: "ready",
+                label: "Ready",
+                icon: <ColorDot color="var(--color-ready)" />,
+                count: prCountByStatus.ready,
+              },
+              {
+                value: "draft",
+                label: "Draft",
+                icon: <ColorDot color="var(--color-draft)" />,
+                count: prCountByStatus.draft,
+              },
+            ]}
+            selected={statusFilter === "all" ? [] : [statusFilter]}
+            onChange={(next) => setStatusFilter((next[0] as PRStatusFilter) ?? "all")}
             isMobile={isMobile}
-            prCountByStatus={prCountByStatus}
           />
-          <ReviewStateDropdown
+          <FilterDropdown
+            title="Filter by review state"
+            allLabel="All review states"
+            allIcon={<OctIcon path={REVIEW_ICON_PATH} />}
+            unit="review states"
+            options={PR_REVIEW_STATES.map((state) => ({
+              value: state,
+              label: PR_REVIEW_STATE_LABEL[state],
+              icon: <ColorDot color={PR_REVIEW_STATE_COLOR[state]} />,
+              count: prCountByReviewState.get(state) ?? 0,
+            }))}
             selected={reviewStateFilter}
-            onChange={setReviewStateFilter}
+            onChange={(next) => setReviewStateFilter(next as PRReviewState[])}
             isMobile={isMobile}
-            prCountByState={prCountByReviewState}
           />
     </>
   );
@@ -1129,7 +1207,7 @@ export default function GraphPage() {
     activeTab === "prs" ? (
       <>
         {data && (
-          <>
+          <span>
             {matchedPRs && (
               <>
                 <AnimatedCounter value={matchedPRs.size} duration={0.5} />
@@ -1138,9 +1216,9 @@ export default function GraphPage() {
             )}
             <AnimatedCounter value={allPRs.length} duration={0.5} />
             {isFetchingMore && "+"} open PRs
-            {" · "}
-          </>
+          </span>
         )}
+        <span style={styles.updated}>
         <LastUpdated
           updatedAt={prsUpdatedAt}
           isRefreshing={prsRefreshing}
@@ -1158,8 +1236,8 @@ export default function GraphPage() {
             }}
             onClick={() => void refetch()}
             disabled={prsRefreshing}
-            title="Refresh the graph now"
-            aria-label="Refresh the graph now"
+            title="Refresh pull requests"
+            aria-label="Refresh pull requests"
           >
             <svg
               width="14"
@@ -1178,6 +1256,7 @@ export default function GraphPage() {
             </svg>
           </button>
         )}
+        </span>
       </>
     ) : null;
 
@@ -1226,9 +1305,6 @@ export default function GraphPage() {
                   }
                 />
                 <span style={styles.summaryMobile}>
-                  {data?.viewerLogin && (
-                    <span style={styles.viewer}>@{data.viewerLogin}</span>
-                  )}
                   <span style={styles.badge}>{countLabel}</span>
                 </span>
               </div>
@@ -1254,9 +1330,6 @@ export default function GraphPage() {
           <h1 style={styles.title}>
             {owner}/{repo}
           </h1>
-          {data?.viewerLogin && (
-            <span style={styles.viewer}>@{data.viewerLogin}</span>
-          )}
           <span style={styles.badge}>{countLabel}</span>
           {activeTab === "prs" && filterControls}
         </header>
@@ -1277,18 +1350,20 @@ export default function GraphPage() {
           <>
         {isLoading && (
           <div style={styles.statusContainer}>
-            <MatrixOrb
-              state="thinking"
-              size={112}
-              color={accent}
-              labels={{ thinking: "Loading pull requests…" }}
-            />
+            <Spinner size={28} label="Loading pull requests" />
           </div>
         )}
-        {!isLoading && !error && data && matchedPRs?.size === 0 && (
+        {!isLoading && !error && data && matchedPRs?.size === 0 && focusPR === null && (
           <div style={styles.filterNotice}>
-            No pull request matches the active filters — the graph is shown
-            as it is.
+            <span>No PRs match the filters</span>
+            <button
+              type="button"
+              className="focus-banner-btn"
+              style={styles.focusBannerBtn}
+              onClick={clearFilters}
+            >
+              Clear filters
+            </button>
           </div>
         )}
         {error && (
@@ -1304,7 +1379,7 @@ export default function GraphPage() {
               </p>
             )}
             <button style={styles.retryBtn} onClick={() => refetch()}>
-              Retry
+              Reload pull requests
             </button>
           </div>
         )}
@@ -1346,7 +1421,7 @@ export default function GraphPage() {
               <div style={styles.fetchingMoreContent}>
                 <Spinner size={14} />
                 <span>
-                  Loading PRs created before {oldestSoFar.format("MMM D, YYYY")}...
+                  Loading pull requests
                 </span>
               </div>
               <div style={styles.progressTrack}>
@@ -1462,17 +1537,17 @@ function FocusBanner({
     case "visible":
       message =
         state.following > 0
-          ? `Focused on #${prNumber} ${state.title} and ${state.following} following PR${state.following === 1 ? "" : "s"}`
+          ? `Focused on #${prNumber} ${state.title} and ${state.following} stacked PR${state.following === 1 ? "" : "s"}`
           : `Focused on #${prNumber} ${state.title}`;
       break;
     case "loading":
-      message = `Looking for PR #${prNumber}...`;
+      message = `Loading PR #${prNumber}`;
       break;
     case "filtered":
       message = `PR #${prNumber} doesn\u2019t match the active filters`;
       break;
     case "closed":
-      message = `PR #${prNumber} is ${state.state === "MERGED" ? "merged" : "closed"} — the graph only shows open pull requests`;
+      message = `PR #${prNumber} is ${state.state === "MERGED" ? "merged" : "closed"}`;
       break;
     case "missing":
       message = `PR #${prNumber} wasn't found in this repository`;
@@ -1511,10 +1586,9 @@ function FocusBanner({
             ...styles.focusBannerBtn,
             ...(linkCopied ? styles.focusBannerBtnDone : {}),
           }}
-          title="Copy this page's link — it opens the graph on this stack"
           onClick={onCopyLink}
         >
-          {linkCopied ? "Link copied" : "Copy link to share"}
+          {linkCopied ? "Link copied" : "Copy link"}
         </button>
       )}
       {state.kind === "filtered" && (
@@ -1539,302 +1613,10 @@ function FocusBanner({
   );
 }
 
-function ContributorDropdown({
-  contributors,
-  prCountByAuthor,
-  selected,
-  onChange,
-  isMobile,
-}: {
-  contributors: Contributor[];
-  prCountByAuthor: Map<string, number>;
-  selected: string[];
-  onChange: (next: string[]) => void;
-  isMobile: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    // Capture phase: the d3-zoom graph canvas stops mousedown propagation, so a bubbling listener never sees clicks on it.
-    document.addEventListener("mousedown", handleClick, true);
-    return () => document.removeEventListener("mousedown", handleClick, true);
-  }, [open]);
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    },
-    [],
-  );
-
-  // Authors with nothing left under the other filters drop out of the menu,
-  // except one that is currently selected — that row has to stay so it can be
-  // switched off again.
-  const sortedContributors = useMemo(() => {
-    return [...contributors]
-      .filter(
-        (c) => (prCountByAuthor.get(c.login) ?? 0) > 0 || selected.includes(c.login),
-      )
-      .sort(
-        (a, b) => (prCountByAuthor.get(b.login) ?? 0) - (prCountByAuthor.get(a.login) ?? 0),
-      );
-  }, [contributors, prCountByAuthor, selected]);
-
-  const toggle = useCallback(
-    (login: string) => {
-      onChange(
-        selected.includes(login)
-          ? selected.filter((l) => l !== login)
-          : [...selected, login],
-      );
-    },
-    [selected, onChange],
-  );
-
-  const soleSelected =
-    selected.length === 1
-      ? contributors.find((c) => c.login === selected[0])
-      : undefined;
-
-  return (
-    <div
-      ref={ref}
-      style={{ ...dropdownStyles.wrapper, ...(isMobile ? dropdownStyles.wrapperMobile : {}) }}
-      onKeyDown={handleKeyDown}
-    >
-      <button
-        style={{ ...dropdownStyles.trigger, ...(isMobile ? dropdownStyles.triggerMobile : {}) }}
-        onClick={() => setOpen((o) => !o)}
-        title="Filter by author"
-      >
-        <span style={dropdownStyles.triggerLabel}>
-        {selected.length === 0 ? (
-          <>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-              <path d="M10.561 8.073a6.005 6.005 0 0 1 3.432 5.142.75.75 0 1 1-1.498.07 4.5 4.5 0 0 0-8.99 0 .75.75 0 0 1-1.498-.07 6.005 6.005 0 0 1 3.431-5.142 3.999 3.999 0 1 1 5.123 0ZM10.5 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z" />
-            </svg>
-            All authors
-          </>
-        ) : soleSelected ? (
-          <>
-            <img
-              src={soleSelected.avatarUrl}
-              alt={soleSelected.login}
-              style={dropdownStyles.triggerAvatar}
-            />
-            {soleSelected.login}
-          </>
-        ) : (
-          <>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-              <path d="M10.561 8.073a6.005 6.005 0 0 1 3.432 5.142.75.75 0 1 1-1.498.07 4.5 4.5 0 0 0-8.99 0 .75.75 0 0 1-1.498-.07 6.005 6.005 0 0 1 3.431-5.142 3.999 3.999 0 1 1 5.123 0ZM10.5 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z" />
-            </svg>
-            {selected.length} authors
-          </>
-        )}
-        </span>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ marginLeft: 2, flexShrink: 0 }}>
-          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-      </button>
-      {open && (
-        <div style={{ ...dropdownStyles.menu, ...(isMobile ? dropdownStyles.menuMobile : {}) }}>
-          <button
-            className="contributor-dropdown-item"
-            style={{
-              ...dropdownStyles.item,
-              fontWeight: selected.length === 0 ? 600 : 400,
-            }}
-            onClick={() => onChange([])}
-          >
-            All authors
-          </button>
-          <div style={dropdownStyles.divider} />
-          <div style={dropdownStyles.list}>
-            {sortedContributors.map((c) => {
-              const count = prCountByAuthor.get(c.login) ?? 0;
-              const isSelected = selected.includes(c.login);
-              return (
-                <button
-                  key={c.login}
-                  className="contributor-dropdown-item"
-                  style={{
-                    ...dropdownStyles.item,
-                    fontWeight: isSelected ? 600 : 400,
-                  }}
-                  onClick={() => toggle(c.login)}
-                >
-                  <img
-                    src={c.avatarUrl}
-                    alt={c.login}
-                    style={dropdownStyles.avatar}
-                  />
-                  <span>{c.login}</span>
-                  <span style={dropdownStyles.count}>({count})</span>
-                  {isSelected && (
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="var(--color-ready)" style={{ marginLeft: "auto", flexShrink: 0 }}>
-                      <path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z" />
-                    </svg>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface ReviewerOption {
   login: string;
   avatarUrl: string;
   count: number;
-}
-
-// Eye icon (GitHub Octicon "eye"), the same glyph GitHub uses for reviewers.
-function ReviewerIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-      <path d={EYE_ICON_PATH} />
-    </svg>
-  );
-}
-
-function ReviewerDropdown({
-  reviewers,
-  selected,
-  onChange,
-  isMobile,
-}: {
-  reviewers: ReviewerOption[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  isMobile: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    // Capture phase: the d3-zoom graph canvas stops mousedown propagation, so a bubbling listener never sees clicks on it.
-    document.addEventListener("mousedown", handleClick, true);
-    return () => document.removeEventListener("mousedown", handleClick, true);
-  }, [open]);
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Escape") setOpen(false);
-  }, []);
-
-  const toggle = useCallback(
-    (login: string) => {
-      onChange(
-        selected.includes(login)
-          ? selected.filter((l) => l !== login)
-          : [...selected, login],
-      );
-    },
-    [selected, onChange],
-  );
-
-  const soleSelected =
-    selected.length === 1
-      ? reviewers.find((r) => r.login === selected[0])
-      : undefined;
-
-  return (
-    <div
-      ref={ref}
-      style={{ ...dropdownStyles.wrapper, ...(isMobile ? dropdownStyles.wrapperMobile : {}) }}
-      onKeyDown={handleKeyDown}
-    >
-      <button
-        style={{ ...dropdownStyles.trigger, ...(isMobile ? dropdownStyles.triggerMobile : {}) }}
-        onClick={() => setOpen((o) => !o)}
-        title="Filter by reviewer"
-      >
-        <span style={dropdownStyles.triggerLabel}>
-          {soleSelected ? (
-            <>
-              <img
-                src={soleSelected.avatarUrl}
-                alt={soleSelected.login}
-                style={dropdownStyles.triggerAvatar}
-              />
-              {soleSelected.login}
-            </>
-          ) : (
-            <>
-              <ReviewerIcon />
-              {selected.length === 0
-                ? "All reviewers"
-                : selected.length === 1
-                  ? selected[0]
-                  : `${selected.length} reviewers`}
-            </>
-          )}
-        </span>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ marginLeft: 2, flexShrink: 0 }}>
-          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-      </button>
-      {open && (
-        <div style={{ ...dropdownStyles.menu, ...(isMobile ? dropdownStyles.menuMobile : {}) }}>
-          <button
-            className="contributor-dropdown-item"
-            style={{
-              ...dropdownStyles.item,
-              fontWeight: selected.length === 0 ? 600 : 400,
-            }}
-            onClick={() => onChange([])}
-          >
-            <ReviewerIcon />
-            <span>All reviewers</span>
-          </button>
-          <div style={dropdownStyles.divider} />
-          <div style={dropdownStyles.list}>
-            {reviewers.length === 0 && (
-              <div style={{ ...dropdownStyles.item, color: "var(--color-text-secondary)", cursor: "default" }}>
-                No reviewers on these PRs
-              </div>
-            )}
-            {reviewers.map((r) => {
-              const isSelected = selected.includes(r.login);
-              return (
-                <button
-                  key={r.login}
-                  className="contributor-dropdown-item"
-                  style={{
-                    ...dropdownStyles.item,
-                    fontWeight: isSelected ? 600 : 400,
-                  }}
-                  onClick={() => toggle(r.login)}
-                  title={`${r.login} is a reviewer on ${r.count} PR${r.count === 1 ? "" : "s"}`}
-                >
-                  <img src={r.avatarUrl} alt={r.login} style={dropdownStyles.avatar} />
-                  <span>{r.login}</span>
-                  <span style={dropdownStyles.count}>({r.count})</span>
-                  {isSelected && (
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="var(--color-ready)" style={{ marginLeft: "auto", flexShrink: 0 }}>
-                      <path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z" />
-                    </svg>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 interface LabelOption {
@@ -1845,434 +1627,7 @@ interface LabelOption {
   count: number;
 }
 
-// GitHub's "tag" octicon, the glyph it puts beside a label.
-function LabelIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-      <path d={TAG_ICON_PATH} />
-    </svg>
-  );
-}
-
-// A label is recognised by its colour as much as its name, so each row carries
-// the label's own colour as a dot. Falls back to the tag glyph when there is no
-// colour to show: the "All labels" row, and a label named in the URL that none
-// of the loaded PRs carries.
-function LabelSwatch({ color }: { color?: string }) {
-  if (!color) return <LabelIcon />;
-  return (
-    <span
-      style={{
-        width: 10,
-        height: 10,
-        borderRadius: "50%",
-        background: `#${color}`,
-        border: "1px solid var(--color-border-subtle)",
-        boxSizing: "border-box",
-        flexShrink: 0,
-      }}
-    />
-  );
-}
-
-function LabelDropdown({
-  labels,
-  selected,
-  onChange,
-  isMobile,
-}: {
-  labels: LabelOption[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  isMobile: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    // Capture phase: the d3-zoom graph canvas stops mousedown propagation, so a bubbling listener never sees clicks on it.
-    document.addEventListener("mousedown", handleClick, true);
-    return () => document.removeEventListener("mousedown", handleClick, true);
-  }, [open]);
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Escape") setOpen(false);
-  }, []);
-
-  const toggle = useCallback(
-    (name: string) => {
-      onChange(
-        selected.includes(name)
-          ? selected.filter((n) => n !== name)
-          : [...selected, name],
-      );
-    },
-    [selected, onChange],
-  );
-
-  const soleSelected =
-    selected.length === 1
-      ? labels.find((l) => l.name === selected[0])
-      : undefined;
-
-  // Label names are long enough that the trigger ellipsizes them, so the
-  // tooltip spells out what is picked rather than only what the menu is for.
-  const triggerTitle =
-    selected.length === 0
-      ? "Filter by label — a PR is kept when it carries any of the labels you pick"
-      : `Showing PRs labelled ${selected.join(", ")}`;
-
-  return (
-    <div
-      ref={ref}
-      style={{ ...dropdownStyles.wrapper, ...(isMobile ? dropdownStyles.wrapperMobile : {}) }}
-      onKeyDown={handleKeyDown}
-    >
-      <button
-        style={{ ...dropdownStyles.trigger, ...(isMobile ? dropdownStyles.triggerMobile : {}) }}
-        onClick={() => setOpen((o) => !o)}
-        title={triggerTitle}
-      >
-        <span
-          style={{
-            ...dropdownStyles.triggerLabel,
-            ...(isMobile ? {} : dropdownStyles.triggerLabelCapped),
-          }}
-        >
-          <LabelSwatch color={soleSelected?.color} />
-          {selected.length === 0
-            ? "All labels"
-            : selected.length === 1
-              ? selected[0]
-              : `${selected.length} labels`}
-        </span>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ marginLeft: 2, flexShrink: 0 }}>
-          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-      </button>
-      {open && (
-        <div
-          style={{
-            ...dropdownStyles.menu,
-            ...(isMobile ? dropdownStyles.menuMobile : dropdownStyles.menuCapped),
-          }}
-        >
-          <button
-            className="contributor-dropdown-item"
-            style={{
-              ...dropdownStyles.item,
-              fontWeight: selected.length === 0 ? 600 : 400,
-            }}
-            onClick={() => onChange([])}
-          >
-            <LabelIcon />
-            <span>All labels</span>
-          </button>
-          <div style={dropdownStyles.divider} />
-          <div style={dropdownStyles.list}>
-            {labels.length === 0 && (
-              <div style={{ ...dropdownStyles.item, color: "var(--color-text-secondary)", cursor: "default" }}>
-                No labels on these PRs
-              </div>
-            )}
-            {labels.map((l) => {
-              const isSelected = selected.includes(l.name);
-              return (
-                <button
-                  key={l.name}
-                  className="contributor-dropdown-item"
-                  style={{
-                    ...dropdownStyles.item,
-                    fontWeight: isSelected ? 600 : 400,
-                  }}
-                  onClick={() => toggle(l.name)}
-                  title={`${l.count} PR${l.count === 1 ? " carries" : "s carry"} this label`}
-                >
-                  <LabelSwatch color={l.color} />
-                  <span style={dropdownStyles.itemName}>{l.name}</span>
-                  <span style={dropdownStyles.count}>({l.count})</span>
-                  {isSelected && (
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="var(--color-ready)" style={{ marginLeft: "auto", flexShrink: 0 }}>
-                      <path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z" />
-                    </svg>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-const STATUS_OPTIONS: { value: PRStatusFilter; label: string; color?: string }[] = [
-  { value: "all", label: "All PRs" },
-  { value: "ready", label: "Ready", color: "var(--color-ready)" },
-  { value: "draft", label: "Draft", color: "var(--color-draft)" },
-];
-
-const prIconPath =
-  "M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z";
-
-function StatusIndicator({ color }: { color?: string }) {
-  if (color) {
-    return (
-      <span
-        style={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          background: color,
-          flexShrink: 0,
-        }}
-      />
-    );
-  }
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-      <path d={prIconPath} />
-    </svg>
-  );
-}
-
-function StatusDropdown({
-  selected,
-  onChange,
-  isMobile,
-  prCountByStatus,
-}: {
-  selected: PRStatusFilter;
-  onChange: (next: PRStatusFilter) => void;
-  isMobile: boolean;
-  prCountByStatus: Record<PRStatusFilter, number>;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    // Capture phase: the d3-zoom graph canvas stops mousedown propagation, so a bubbling listener never sees clicks on it.
-    document.addEventListener("mousedown", handleClick, true);
-    return () => document.removeEventListener("mousedown", handleClick, true);
-  }, [open]);
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Escape") setOpen(false);
-  }, []);
-
-  const current =
-    STATUS_OPTIONS.find((o) => o.value === selected) ?? STATUS_OPTIONS[0];
-
-  return (
-    <div
-      ref={ref}
-      style={{ ...dropdownStyles.wrapper, ...(isMobile ? dropdownStyles.wrapperMobile : {}) }}
-      onKeyDown={handleKeyDown}
-    >
-      <button
-        style={{ ...dropdownStyles.trigger, ...(isMobile ? dropdownStyles.triggerMobile : {}) }}
-        onClick={() => setOpen((o) => !o)}
-        title="Filter by status"
-      >
-        <span style={dropdownStyles.triggerLabel}>
-          <StatusIndicator color={current.color} />
-          {current.label}
-        </span>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ marginLeft: 2, flexShrink: 0 }}>
-          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-      </button>
-      {open && (
-        <div style={{ ...dropdownStyles.menu, ...(isMobile ? dropdownStyles.menuMobile : {}) }}>
-          {STATUS_OPTIONS.map((opt) => {
-            const isSelected = opt.value === selected;
-            const count = prCountByStatus[opt.value];
-            return (
-              <button
-                key={opt.value}
-                className="contributor-dropdown-item"
-                style={{
-                  ...dropdownStyles.item,
-                  fontWeight: isSelected ? 600 : 400,
-                }}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                title={`${count} PR${count === 1 ? "" : "s"}`}
-              >
-                <StatusIndicator color={opt.color} />
-                <span>{opt.label}</span>
-                <span style={dropdownStyles.count}>({count})</span>
-                {isSelected && (
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="var(--color-ready)" style={{ marginLeft: "auto", flexShrink: 0 }}>
-                    <path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z" />
-                  </svg>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const REVIEW_STATE_OPTIONS: {
-  value: PRReviewState;
-  label: string;
-  color: string;
-}[] = PR_REVIEW_STATES.map((state) => ({
-  value: state,
-  label: PR_REVIEW_STATE_LABEL[state],
-  color: PR_REVIEW_STATE_COLOR[state],
-}));
-
-function ReviewStateDropdown({
-  selected,
-  onChange,
-  isMobile,
-  prCountByState,
-}: {
-  selected: PRReviewState[];
-  onChange: (next: PRReviewState[]) => void;
-  isMobile: boolean;
-  prCountByState: Map<PRReviewState, number>;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handleClick, true);
-    return () => document.removeEventListener("mousedown", handleClick, true);
-  }, [open]);
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Escape") setOpen(false);
-  }, []);
-
-  const toggle = useCallback(
-    (state: PRReviewState) => {
-      onChange(
-        selected.includes(state)
-          ? selected.filter((s) => s !== state)
-          : [...selected, state],
-      );
-    },
-    [selected, onChange],
-  );
-
-  const soleSelected =
-    selected.length === 1
-      ? REVIEW_STATE_OPTIONS.find((o) => o.value === selected[0])
-      : undefined;
-
-  const label =
-    selected.length === 0
-      ? "Any review state"
-      : selected.length === 1
-        ? soleSelected?.label ?? "Review state"
-        : `${selected.length} review states`;
-
-  const triggerTitle =
-    "Filter by each PR's review state — the state its node is outlined with";
-
-  return (
-    <div
-      ref={ref}
-      style={{ ...dropdownStyles.wrapper, ...(isMobile ? dropdownStyles.wrapperMobile : {}) }}
-      onKeyDown={handleKeyDown}
-    >
-      <button
-        style={{ ...dropdownStyles.trigger, ...(isMobile ? dropdownStyles.triggerMobile : {}) }}
-        onClick={() => setOpen((o) => !o)}
-        title={triggerTitle}
-      >
-        <span style={dropdownStyles.triggerLabel}>
-          <ReviewStateDot color={soleSelected?.color} />
-          {label}
-        </span>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ marginLeft: 2, flexShrink: 0 }}>
-          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-      </button>
-      {open && (
-        <div style={{ ...dropdownStyles.menu, ...(isMobile ? dropdownStyles.menuMobile : {}) }}>
-          <button
-            className="contributor-dropdown-item"
-            style={{
-              ...dropdownStyles.item,
-              fontWeight: selected.length === 0 ? 600 : 400,
-            }}
-            onClick={() => onChange([])}
-          >
-            <ReviewStateDot />
-            <span>Any review state</span>
-          </button>
-          <div style={dropdownStyles.divider} />
-          <div style={dropdownStyles.list}>
-            {REVIEW_STATE_OPTIONS.map((opt) => {
-              const isSelected = selected.includes(opt.value);
-              const count = prCountByState.get(opt.value) ?? 0;
-              return (
-                <button
-                  key={opt.value}
-                  className="contributor-dropdown-item"
-                  style={{
-                    ...dropdownStyles.item,
-                    fontWeight: isSelected ? 600 : 400,
-                  }}
-                  onClick={() => toggle(opt.value)}
-                  title={`${count} PR${count === 1 ? "" : "s"} in this state`}
-                >
-                  <ReviewStateDot color={opt.color} />
-                  <span>{opt.label}</span>
-                  <span style={dropdownStyles.count}>({count})</span>
-                  {isSelected && (
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="var(--color-ready)" style={{ marginLeft: "auto", flexShrink: 0 }}>
-                      <path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z" />
-                    </svg>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ReviewStateDot({ color }: { color?: string }) {
-  if (color) {
-    return (
-      <span
-        style={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          background: color,
-          flexShrink: 0,
-        }}
-      />
-    );
-  }
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
-      <path d="M11.28 6.78a.75.75 0 0 0-1.06-1.06L7.25 8.69 5.78 7.22a.75.75 0 0 0-1.06 1.06l2 2a.75.75 0 0 0 1.06 0l3.5-3.5Z" />
-      <path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0Zm-1.5 0a6.5 6.5 0 1 0-13 0 6.5 6.5 0 0 0 13 0Z" />
-    </svg>
-  );
-}
+const PERSON_ICON_PATH =
+  "M10.561 8.073a6.005 6.005 0 0 1 3.432 5.142.75.75 0 1 1-1.498.07 4.5 4.5 0 0 0-8.99 0 .75.75 0 0 1-1.498-.07 6.005 6.005 0 0 1 3.431-5.142 3.999 3.999 0 1 1 5.123 0ZM10.5 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z";
+const REVIEW_ICON_PATH =
+  "M11.28 6.78a.75.75 0 0 0-1.06-1.06L7.25 8.69 5.78 7.22a.75.75 0 0 0-1.06 1.06l2 2a.75.75 0 0 0 1.06 0l3.5-3.5ZM16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0Zm-1.5 0a6.5 6.5 0 1 0-13 0 6.5 6.5 0 0 0 13 0Z";

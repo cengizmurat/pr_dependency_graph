@@ -32,10 +32,8 @@ export const styles: Record<string, React.CSSProperties> = {
   },
   section: {
     fontWeight: 600,
-    color: "var(--color-text-secondary)",
-    fontSize: 10,
-    textTransform: "uppercase" as const,
-    letterSpacing: 0.5,
+    color: "var(--color-text)",
+    fontSize: 11,
     marginBottom: 4,
   },
   row: {

@@ -3,10 +3,11 @@ import { useQueries } from "@tanstack/react-query";
 import { fetchWorkflowRunJobs } from "../api";
 import type { WorkflowJob, WorkflowRunInfo } from "../types";
 import { niceStep, useContainerWidth } from "./churnChartUtils";
+import InfoTip from "./InfoTip";
 import { formatDuration } from "./RunTimeline";
 import { styles } from "./WorkflowsView.styles";
 
-// How a workflow's run time has evolved: one dot per completed run, placed on a
+// How a workflow's run time has evolved: one square per completed run, placed on a
 // real time axis and coloured by outcome. The plotted value is the run's active
 // time — the wall-clock span during which at least one job was actually
 // executing — so waiting for a runner, waiting on a deployment approval and any
@@ -25,9 +26,9 @@ const MAX_Y_TICKS = 5;
 // only grows when the viewer asks for it, so this cap is a runaway guard rather
 // than a budget — it sits far above any hand-driven amount of paging.
 const MAX_CHARTED_RUNS = 200;
-// A dot's clickable area is bigger than the dot, so dense stretches stay usable.
-const DOT_R = 4.5;
-const HIT_R = 9;
+// A mark's clickable area is bigger than the mark, so dense stretches stay usable.
+const MARK_SIZE = 9;
+const HIT_SIZE = 18;
 
 // Round durations, in seconds, that read well on an axis.
 const DURATION_STEPS = [
@@ -218,7 +219,6 @@ export default function RuntimeTrendChart({
   }, [runs]);
 
   const completedCount = (runs ?? []).filter((r) => r.status === "completed").length;
-  const inFlight = (runs?.length ?? 0) - completedCount;
   const skippedForCap = Math.max(0, completedCount - MAX_CHARTED_RUNS);
 
   const jobQueries = useQueries({
@@ -249,8 +249,7 @@ export default function RuntimeTrendChart({
     points.push({ run, timeMs, seconds, outcome: runOutcome(run.conclusion) });
   });
 
-  const counts = new Map<Outcome, number>();
-  for (const p of points) counts.set(p.outcome, (counts.get(p.outcome) ?? 0) + 1);
+  const outcomes = new Set(points.map((p) => p.outcome));
 
   const geometry = (() => {
     const plotLeft = PAD_LEFT;
@@ -305,23 +304,21 @@ export default function RuntimeTrendChart({
   if (runsLoading || (measuring && points.length === 0)) {
     body = (
       <p style={styles.cardMessage}>
-        {runsLoading
-          ? "Loading runs..."
-          : `Measuring run times... ${charted.length - pendingCount}/${charted.length}`}
+        Loading runs
       </p>
     );
   } else if (charted.length === 0) {
     body = (
       <p style={styles.cardMessage}>
         {branch
-          ? `No finished run on ${branch} yet — a run time appears here once a run completes.`
-          : "No finished run yet — a run time appears here once a run completes."}
+          ? `No finished runs on ${branch}`
+          : "No finished runs yet"}
       </p>
     );
   } else if (points.length === 0) {
     body = (
       <p style={styles.cardMessage}>
-        None of these runs reported job timings, so there is no run time to chart.
+        These runs have no job timings
       </p>
     );
   } else {
@@ -374,7 +371,7 @@ export default function RuntimeTrendChart({
         ))}
 
         {/* The connecting line stays neutral: colour on this chart means
-            outcome, and a coloured line between two differing dots would
+            outcome, and a coloured line between two differing marks would
             claim an outcome for the stretch in between. */}
         {points.length > 1 && <path className="runtime-line" d={linePath} />}
 
@@ -397,10 +394,23 @@ export default function RuntimeTrendChart({
                 }
               }}
             >
-              <circle className="runtime-hit" cx={cx} cy={cy} r={HIT_R} />
-              <circle className="runtime-dot" cx={cx} cy={cy} r={DOT_R} fill={OUTCOME_COLOR[p.outcome]} />
+              <rect
+                className="runtime-hit"
+                x={cx - HIT_SIZE / 2}
+                y={cy - HIT_SIZE / 2}
+                width={HIT_SIZE}
+                height={HIT_SIZE}
+              />
+              <rect
+                className="runtime-mark"
+                x={cx - MARK_SIZE / 2}
+                y={cy - MARK_SIZE / 2}
+                width={MARK_SIZE}
+                height={MARK_SIZE}
+                fill={OUTCOME_COLOR[p.outcome]}
+              />
               <title>
-                {`#${p.run.runNumber} ${p.run.displayTitle}\n${OUTCOME_LABEL[p.outcome]} · ${formatDuration(p.seconds)} of run time${p.run.headBranch ? `\n${p.run.headBranch}` : ""}\n${started}\nClick to open this run`}
+                {`#${p.run.runNumber} ${p.run.displayTitle}\n${OUTCOME_LABEL[p.outcome]}, ${formatDuration(p.seconds)}${p.run.headBranch ? `\n${p.run.headBranch}` : ""}\n${started}`}
               </title>
             </g>
           );
@@ -413,19 +423,9 @@ export default function RuntimeTrendChart({
     <section style={styles.trendCard}>
       <div style={styles.trendHeader}>
         <h2 style={styles.trendTitle}>
-          {workflowName ? `${workflowName} — run time over time` : "Run time over time"}
-          {branch && (
-            <span style={styles.trendTitleBranch} title={`Runs on ${branch} only`}>
-              {branch}
-            </span>
-          )}
+          {workflowName ? `${workflowName} run times` : "Run times"}
+          <InfoTip text="Time during which at least one job was running. Waiting for a runner does not count. Click a run to open its timeline." />
         </h2>
-        <p style={styles.trendSubtitle}>
-          Each dot is one finished run, measured as the time its jobs were
-          actually executing. Waiting for a runner and any other pending time is
-          excluded, so this is pure run time rather than the wall-clock span of
-          the run. Click a dot to open that run's timeline.
-        </p>
       </div>
 
       {/* Older runs extend the axis to the left, so the control that fetches
@@ -435,16 +435,12 @@ export default function RuntimeTrendChart({
         {hasOlderRuns && (
           <button
             className="workflow-back-btn"
-            style={{
-              ...styles.loadOlderBtn,
-              ...(loadingOlderRuns ? styles.loadOlderBtnBusy : {}),
-            }}
+            style={styles.loadOlderBtn}
             onClick={onLoadOlderRuns}
             disabled={loadingOlderRuns}
-            title="Load the previous batch of runs, extending the chart and the run list"
           >
             <BackArrow />
-            {loadingOlderRuns ? "Loading…" : "Load older runs"}
+            Load older runs
           </button>
         )}
         <div ref={containerRef} style={styles.trendBody}>
@@ -454,31 +450,22 @@ export default function RuntimeTrendChart({
 
       <div style={styles.trendFooter}>
         <ul style={styles.trendLegend}>
-          {OUTCOME_ORDER.filter((o) => (counts.get(o) ?? 0) > 0).map((o) => (
+          {OUTCOME_ORDER.filter((o) => outcomes.has(o)).map((o) => (
             <li key={o} style={styles.trendLegendItem}>
-              <span style={{ ...styles.trendLegendDot, background: OUTCOME_COLOR[o] }} />
-              {OUTCOME_LABEL[o]} ({counts.get(o)})
+              <span style={{ ...styles.trendLegendMark, background: OUTCOME_COLOR[o] }} />
+              {OUTCOME_LABEL[o]}
             </li>
           ))}
         </ul>
-        {(measuring || failedCount > 0 || skippedForCap > 0 || inFlight > 0) && (
-          <p style={styles.trendNote}>
-            {[
-              measuring ? `measuring ${pendingCount} more run${pendingCount === 1 ? "" : "s"}…` : null,
-              failedCount > 0
-                ? `${failedCount} run${failedCount === 1 ? "" : "s"} could not be measured`
-                : null,
-              inFlight > 0
-                ? `${inFlight} unfinished run${inFlight === 1 ? "" : "s"} left off`
-                : null,
-              skippedForCap > 0
-                ? `charting the ${MAX_CHARTED_RUNS} most recent finished runs`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
+        <div style={styles.trendNotes}>
+          {measuring && points.length > 0 && <span>Loading more runs</span>}
+          {failedCount > 0 && (
+            <span>
+              Could not load {failedCount} run{failedCount === 1 ? "" : "s"}
+            </span>
+          )}
+          {skippedForCap > 0 && <span>{MAX_CHARTED_RUNS} most recent runs only</span>}
+        </div>
       </div>
     </section>
   );

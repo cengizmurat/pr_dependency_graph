@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { Measure, TimeBucket } from "../folderChurn";
 import { MEASURE_LABELS } from "../folderChurn";
+import InfoTip from "./InfoTip";
 import {
   CHART_FONT_STACK,
   axisTicks,
@@ -28,6 +29,11 @@ const PAD_LEFT = 46;
 // Room to the right of the plot for the endpoint labels.
 const PAD_RIGHT = 116;
 const MAX_Y_TICKS = 5;
+const MARK_SIZE = 5;
+const END_MARK_SIZE = 7;
+// Past this many buckets the marks would merge into the line, so only the
+// points the line cannot show by itself keep theirs.
+const MAX_MARKED_BUCKETS = 40;
 const AXIS_FONT = `10px ${CHART_FONT_STACK}`;
 const LABEL_FONT = `600 11px ${CHART_FONT_STACK}`;
 
@@ -36,17 +42,21 @@ const LABEL_FONT = `600 11px ${CHART_FONT_STACK}`;
 // at all — so when two collide, both are dropped rather than one.
 const LABEL_MIN_GAP = 14;
 
+// A value with nothing on either side: without a mark it reads as a spike of
+// no width, or as nothing at all.
+function isIsolated(values: number[], i: number): boolean {
+  return values[i] > 0 && !values[i - 1] && !values[i + 1];
+}
+
 export default function ChurnTrendChart({
   buckets,
   series,
   measure,
-  partialNotes,
   onRemoveSeries,
 }: {
   buckets: TimeBucket[];
   series: ChurnSeries[];
   measure: Measure;
-  partialNotes: string[];
   onRemoveSeries: (folder: string) => void;
 }) {
   const [containerRef, containerWidth] = useContainerWidth();
@@ -110,25 +120,16 @@ export default function ChurnTrendChart({
   return (
     <section style={styles.card}>
       <div style={styles.cardHeader}>
-        <h3 style={styles.cardTitle}>Churn over time</h3>
-        <p style={styles.cardSubtitle}>
-          One commit touches several folders, so these lines overlap rather than
-          divide a total — they are not stacked, and they do not add up to the
-          commit count.
-        </p>
-        {partialNotes.length > 0 && (
-          <p style={styles.cardNote}>
-            Partial buckets: {partialNotes.join("; ")} — the end points sit
-            lower because the period is shorter, not because activity stopped.
-          </p>
-        )}
+        <h3 style={styles.cardTitle}>
+          Churn over time
+          <InfoTip text="A folder counts once for each commit that changes anything inside it. Merge commits are skipped. One commit can count for several folders, so the lines do not add up to a total. The first and last points can cover a shorter period." />
+        </h3>
       </div>
 
       <div ref={containerRef} style={styles.chartBody}>
         {series.length === 0 ? (
           <p style={styles.emptyChart}>
-            No folder is charted. Pick one from the ranked bars below to plot it
-            over time.
+            Select a folder below to chart it
           </p>
         ) : (
           <svg
@@ -180,25 +181,28 @@ export default function ChurnTrendChart({
                     .map((v, i) => `${i === 0 ? "M" : "L"}${geometry.x(i)},${geometry.y(v)}`)
                     .join(" ")}
                 />
-                {(buckets.length <= 40 || buckets.length === 1) &&
-                  s.values.map((v, i) => (
-                    <circle
+                {s.values.map((v, i) =>
+                  buckets.length <= MAX_MARKED_BUCKETS || isIsolated(s.values, i) ? (
+                    <rect
                       key={i}
-                      cx={geometry.x(i)}
-                      cy={geometry.y(v)}
-                      r={2.5}
+                      x={geometry.x(i) - MARK_SIZE / 2}
+                      y={geometry.y(v) - MARK_SIZE / 2}
+                      width={MARK_SIZE}
+                      height={MARK_SIZE}
                       fill={s.color}
                     />
-                  ))}
+                  ) : null,
+                )}
               </g>
             ))}
 
             {endpointLabels.map((end) => (
               <g key={end.folder}>
-                <circle
-                  cx={geometry.x(buckets.length - 1)}
-                  cy={end.y}
-                  r={3.5}
+                <rect
+                  x={geometry.x(buckets.length - 1) - END_MARK_SIZE / 2}
+                  y={end.y - END_MARK_SIZE / 2}
+                  width={END_MARK_SIZE}
+                  height={END_MARK_SIZE}
                   fill={end.color}
                 />
                 {end.visible && (
@@ -251,7 +255,10 @@ export default function ChurnTrendChart({
               >
                 <span style={{ ...styles.legendSwatch, background: s.color }} />
                 <span style={styles.legendLabel}>{s.folder}</span>
-                {s.dormant && <span style={styles.legendMuted}>untouched</span>}
+                {s.dormant && <span style={styles.legendMuted}>no changes</span>}
+                <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden style={styles.legendRemove}>
+                  <path d="M1 1l6 6M7 1 1 7" stroke="currentColor" strokeWidth="1.25" />
+                </svg>
               </button>
             </li>
           ))}

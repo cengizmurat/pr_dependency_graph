@@ -6,7 +6,7 @@
 //     be seen, and a stack comes in one layer after the other (GraphView sets
 //     the delays);
 //   · fading back and forth as filters or a focused stack pick PRs out;
-//   · glowing for a few seconds before its state changes or it leaves the
+//   · outlined for a few seconds before its state changes or it leaves the
 //     graph, then fading out if it leaves (useStagedUpdate sets the steps).
 // Moving to a new place is animated by GraphView itself (useAnimatedPositions),
 // so the edges follow the cards.
@@ -37,15 +37,12 @@ const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 export const APPEAR_S = 1.1;
 // How far a new card starts back towards the card it is stacked on.
 const APPEAR_OFFSET_PX = 90;
-// One beat of the glow; it repeats until the change happens.
-const GLOW_BEAT_S = 1;
-const GLOW_COLOR = COLORS.hover;
 
 interface CommonData extends Record<string, unknown> {
   dimmed: boolean;
   // Seconds to wait before appearing, so a stack comes in layer by layer.
   enterDelay: number;
-  // About to change state or leave the graph: the card glows.
+  // About to change state or leave the graph: the card gets a second outline.
   attention: boolean;
   // Leaving the graph: the card fades out.
   exiting: boolean;
@@ -158,18 +155,17 @@ function NodeFrame({ data, stroke, strokeWidth, fill, children }: FrameProps) {
         <AnimatePresence>
           {data.attention && (
             <motion.div
-              key="glow"
+              key="attention"
               aria-hidden
               initial={{ opacity: 0 }}
-              animate={{ opacity: [0.3, 1, 0.3], scale: [1, 1.05, 1] }}
-              exit={{ opacity: 0, transition: { duration: 0.3 } }}
-              transition={{ duration: GLOW_BEAT_S, ease: "easeInOut", repeat: Infinity }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
               style={{
                 position: "absolute",
                 inset: -8,
                 borderRadius: 14,
-                border: `3px solid ${GLOW_COLOR}`,
-                boxShadow: `0 0 28px 10px ${GLOW_COLOR}`,
+                border: `3px solid ${COLORS.hover}`,
                 pointerEvents: "none",
               }}
             />

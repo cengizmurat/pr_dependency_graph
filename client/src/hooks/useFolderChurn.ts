@@ -69,7 +69,6 @@ export interface ChurnData {
   needed: number;
   // Resolved without a request, because a previous fetch already read them.
   fromCache: number;
-  mergesSkipped: number;
   // The hourly budget ran out partway through. Whatever arrived before that is
   // still charted; the rest needs the window to reset.
   rateLimited: boolean;
@@ -83,15 +82,9 @@ export interface ChurnData {
 export interface ChurnEstimate {
   // Commits the window holds, merges included — what GitHub's history reports.
   totalCommits: number;
-  // The same window with merges dropped: the commits that actually carry file
-  // changes, and so the number the rest of the tab is about. Null until the
-  // background pass has walked the list.
-  commits: number | null;
   // Commits whose file lists still have to be read. Null while the background
   // pass has not resolved it, in which case only the total is known.
   toFetch: number | null;
-  // Commits already in the cache and free to reuse.
-  cached: number | null;
 }
 
 function isAbort(err: unknown): boolean {
@@ -293,11 +286,10 @@ export function useFolderChurn({
         token!, owner, repo, branch!, since, until, path,
         first, CHURN_HISTORY_PAGE_LIMIT, signal,
       );
-      if (!complete) return { commits: null, toFetch: null, cached: null };
+      if (!complete) return { toFetch: null };
       const store = await getStore(owner, repo);
       const relevant = commits.filter((c) => !c.isMerge);
-      const cached = relevant.filter((c) => store.commits.has(c.sha)).length;
-      return { commits: relevant.length, toFetch: relevant.length - cached, cached };
+      return { toFetch: relevant.filter((c) => !store.commits.has(c.sha)).length };
     },
   });
 
@@ -336,7 +328,6 @@ export function useFolderChurn({
       // attributed to the commits they bring in, so counting both would
       // double every folder they pass through.
       const relevant = history.filter((c) => !c.isMerge);
-      const mergesSkipped = history.length - relevant.length;
 
       const missing = relevant.filter((c) => !store.commits.has(c.sha));
       const fromCache = relevant.length - missing.length;
@@ -352,7 +343,6 @@ export function useFolderChurn({
         resolved,
         needed: relevant.length,
         fromCache,
-        mergesSkipped,
         rateLimited,
         failed,
       });
@@ -444,9 +434,7 @@ export function useFolderChurn({
       ? null
       : {
           totalCommits: countQuery.data.totalCount,
-          commits: estimateQuery.data?.commits ?? null,
           toFetch: estimateQuery.data?.toFetch ?? null,
-          cached: estimateQuery.data?.cached ?? null,
         };
 
   const isStreaming = dataQuery.isFetching && (!data || data.resolved < data.needed);
@@ -484,10 +472,9 @@ export function useFolderChurn({
     // True once this exact window has been asked for, or is free to open.
     started: startedKey === windowKey || isFree,
     start,
-    // The tree is a nicety; failing to read it only costs the GONE badges.
+    // The tree is a nicety; failing to read it only costs the "Deleted" badges.
     tipDirs: treeQuery.data && !treeQuery.data.truncated ? treeQuery.data.dirs : null,
     isCounting: countQuery.isLoading,
-    isEstimating: estimateQuery.isFetching,
     isStreaming,
     error: error ? (error as Error).message : null,
     refetch: () => {

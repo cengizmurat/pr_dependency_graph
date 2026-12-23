@@ -35,14 +35,6 @@ export const styles: Record<string, React.CSSProperties> = {
     // show through the strip it leaves behind.
     padding: "8px 0",
   },
-  sidebarHeader: {
-    padding: "6px 16px 10px",
-    fontSize: 12,
-    fontWeight: 600,
-    textTransform: "uppercase" as const,
-    letterSpacing: 0.4,
-    color: "var(--color-text-secondary)",
-  },
   branchFilter: {
     display: "flex",
     alignItems: "center",
@@ -50,22 +42,14 @@ export const styles: Record<string, React.CSSProperties> = {
     padding: "0 16px",
   },
   branchFilterLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 600,
-    textTransform: "uppercase" as const,
-    letterSpacing: 0.4,
     color: "var(--color-text-secondary)",
     flexShrink: 0,
   },
   branchFilterSelect: {
     flex: 1,
     minWidth: 0,
-  },
-  branchFilterNote: {
-    padding: "6px 16px 0",
-    fontSize: 11.5,
-    lineHeight: 1.4,
-    color: "var(--color-text-secondary)",
   },
   branchFilterError: {
     padding: "6px 16px 0",
@@ -109,9 +93,7 @@ export const styles: Record<string, React.CSSProperties> = {
     transition: "background 0.1s",
   },
   runItemSelected: {
-    background: "var(--color-card-bg)",
-    boxShadow: "inset 2px 0 0 var(--color-link)",
-    borderRadius: 8,
+    background: "color-mix(in srgb, var(--color-link) 12%, transparent)",
   },
   runItemIcon: {
     flexShrink: 0,
@@ -121,6 +103,7 @@ export const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column" as const,
     gap: 1,
+    flex: 1,
     minWidth: 0,
   },
   runItemTitle: {
@@ -132,11 +115,20 @@ export const styles: Record<string, React.CSSProperties> = {
     whiteSpace: "nowrap" as const,
   },
   runItemMeta: {
+    display: "flex",
+    justifyContent: "space-between",
+    gap: 10,
     fontSize: 11.5,
     color: "var(--color-text-secondary)",
+  },
+  runItemBranch: {
+    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap" as const,
+  },
+  runItemAge: {
+    flexShrink: 0,
   },
   loadMoreBtn: {
     display: "block",
@@ -173,17 +165,6 @@ export const styles: Record<string, React.CSSProperties> = {
   detailMobile: {
     padding: 12,
   },
-  emptyState: {
-    display: "flex",
-    flexDirection: "column" as const,
-    alignItems: "center",
-    gap: 8,
-    marginTop: 80,
-    color: "var(--color-text-secondary)",
-    fontSize: 14,
-    textAlign: "center" as const,
-    padding: "0 20px",
-  },
   runHeader: {
     display: "flex",
     flexDirection: "column" as const,
@@ -197,11 +178,12 @@ export const styles: Record<string, React.CSSProperties> = {
     display: "inline-flex",
     alignItems: "center",
     gap: 6,
+    marginLeft: -8,
     padding: "4px 10px 4px 8px",
     fontSize: 12.5,
     fontWeight: 500,
     borderRadius: 6,
-    border: "1px solid var(--color-border-subtle)",
+    border: "none",
     background: "transparent",
     color: "var(--color-link)",
     cursor: "pointer",
@@ -250,18 +232,6 @@ export const styles: Record<string, React.CSSProperties> = {
     gap: 5,
     minWidth: 0,
   },
-  branchChip: {
-    background: "var(--color-branch-bg)",
-    color: "var(--color-branch)",
-    borderRadius: 10,
-    padding: "1px 8px",
-    fontSize: 12,
-    fontWeight: 500,
-    maxWidth: 240,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap" as const,
-  },
   actorAvatar: {
     width: 16,
     height: 16,
@@ -269,10 +239,7 @@ export const styles: Record<string, React.CSSProperties> = {
     flexShrink: 0,
   },
   timelineCard: {
-    border: "1px solid var(--color-border-subtle)",
-    borderRadius: 8,
-    padding: "12px 8px 8px",
-    background: "var(--color-page-bg)",
+    minHeight: 120,
   },
   cardMessage: {
     fontSize: 13,
@@ -289,10 +256,7 @@ export const styles: Record<string, React.CSSProperties> = {
     textAlign: "center" as const,
   },
   trendCard: {
-    border: "1px solid var(--color-border-subtle)",
-    borderRadius: 8,
-    background: "var(--color-page-bg)",
-    padding: "14px 14px 10px",
+    minWidth: 0,
   },
   trendHeader: {
     display: "flex",
@@ -308,25 +272,6 @@ export const styles: Record<string, React.CSSProperties> = {
     fontSize: 15,
     fontWeight: 600,
     margin: 0,
-  },
-  trendTitleBranch: {
-    background: "var(--color-branch-bg)",
-    color: "var(--color-branch)",
-    borderRadius: 10,
-    padding: "1px 8px",
-    fontSize: 12,
-    fontWeight: 500,
-    maxWidth: 240,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap" as const,
-  },
-  trendSubtitle: {
-    fontSize: 12.5,
-    lineHeight: 1.5,
-    color: "var(--color-text-secondary)",
-    margin: 0,
-    maxWidth: 760,
   },
   // The load-older control and the plot share a row; on a narrow screen the
   // control wraps above the plot rather than squeezing it.
@@ -349,10 +294,6 @@ export const styles: Record<string, React.CSSProperties> = {
     background: "transparent",
     color: "var(--color-link)",
     cursor: "pointer",
-  },
-  loadOlderBtnBusy: {
-    opacity: 0.6,
-    cursor: "default",
   },
   trendBody: {
     // A fixed basis rather than `auto`: the plot sizes itself from this box, so
@@ -389,11 +330,17 @@ export const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     color: "var(--color-text-secondary)",
   },
-  trendLegendDot: {
+  trendLegendMark: {
     width: 9,
     height: 9,
-    borderRadius: "50%",
     flexShrink: 0,
+  },
+  trendNotes: {
+    display: "flex",
+    gap: 14,
+    minHeight: 16,
+    fontSize: 11.5,
+    color: "var(--color-text-secondary)",
   },
   trendNote: {
     fontSize: 11.5,
@@ -449,7 +396,6 @@ export const styles: Record<string, React.CSSProperties> = {
     margin: "0 0 10px",
     padding: "10px 12px",
     borderRadius: 8,
-    border: "1px solid color-mix(in srgb, var(--color-link) 35%, transparent)",
     background: "color-mix(in srgb, var(--color-link) 8%, transparent)",
   },
   usageLoadingBannerRow: {
@@ -470,9 +416,9 @@ export const styles: Record<string, React.CSSProperties> = {
     fontSize: 12.5,
     fontWeight: 600,
     borderRadius: 6,
-    border: "1px solid var(--color-border-subtle)",
-    background: "var(--color-page-bg)",
-    color: "var(--color-text)",
+    border: "none",
+    background: "transparent",
+    color: "var(--color-link)",
     cursor: "pointer",
   },
   usageStoppedNote: {
@@ -481,21 +427,17 @@ export const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     gap: "4px 12px",
     marginTop: 10,
-    padding: "8px 12px",
-    borderRadius: 8,
-    border: "1px solid var(--color-border-subtle)",
     fontSize: 12.5,
     color: "var(--color-text-secondary)",
   },
   usageProgressTrack: {
     height: 4,
-    borderRadius: 2,
     overflow: "hidden",
     background: "color-mix(in srgb, var(--color-link) 18%, transparent)",
   },
   usageProgressFill: {
     height: "100%",
-    borderRadius: 2,
+    background: "var(--color-link)",
     transition: "width 0.4s ease-out",
   },
   usageList: {
@@ -551,6 +493,7 @@ export const styles: Record<string, React.CSSProperties> = {
     fontWeight: 500,
   },
   usageCaption: {
+    marginLeft: 8,
     fontWeight: 400,
     color: "var(--color-text-secondary)",
   },
@@ -561,18 +504,9 @@ export const styles: Record<string, React.CSSProperties> = {
     color: "var(--color-text)",
     fontVariantNumeric: "tabular-nums",
   },
-  usageShare: {
-    display: "inline-block",
-    minWidth: 38,
-    marginLeft: 8,
-    textAlign: "right" as const,
-    fontWeight: 400,
-    color: "var(--color-text-secondary)",
-  },
   usageTrack: {
     display: "block",
     height: 8,
-    borderRadius: 4,
     background: "var(--churn-grid)",
     overflow: "hidden",
   },
@@ -582,28 +516,36 @@ export const styles: Record<string, React.CSSProperties> = {
   usageFill: {
     display: "block",
     height: "100%",
-    borderRadius: 4,
     background: "var(--color-link)",
   },
   usageMeta: {
+    display: "flex",
+    gap: 14,
     fontSize: 11.5,
     color: "var(--color-text-secondary)",
+  },
+  usageFailed: {
+    color: "var(--color-error)",
+  },
+  usageMoreBtn: {
+    marginTop: 6,
+    padding: "6px 8px 6px 28px",
+    fontSize: 12.5,
+    fontWeight: 500,
+    border: "none",
+    background: "transparent",
+    color: "var(--color-link)",
+    cursor: "pointer",
   },
   usageJobs: {
     display: "flex",
     flexDirection: "column" as const,
     gap: 6,
     margin: "2px 0 10px 28px",
-    padding: "8px 10px",
-    borderLeft: "2px solid var(--color-border-subtle)",
+    paddingRight: 8,
   },
   usageJobRow: {
     display: "flex",
-  },
-  usageMore: {
-    margin: 0,
-    fontSize: 11.5,
-    color: "var(--color-text-secondary)",
   },
   usageOpenBtn: {
     alignSelf: "flex-start",

@@ -90,16 +90,18 @@ export const styles: Record<string, React.CSSProperties> = {
     textOverflow: "ellipsis",
     whiteSpace: "nowrap" as const,
   },
-  viewer: {
-    fontSize: 13,
-    color: "var(--color-text-secondary)",
-    fontWeight: 500,
-  },
   badge: {
     fontSize: 12,
     color: "var(--color-text-secondary)",
     marginLeft: "auto",
     whiteSpace: "nowrap" as const,
+    display: "flex",
+    alignItems: "center",
+    gap: 14,
+  },
+  updated: {
+    display: "inline-flex",
+    alignItems: "center",
   },
   // Sits inline after the "Updated …" text in the badge.
   refreshBtn: {
@@ -147,11 +149,10 @@ export const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     fontWeight: 500,
     borderRadius: 6,
-    border: "1px solid var(--color-border-subtle)",
+    border: "none",
     cursor: "pointer",
     background: "transparent",
-    color: "var(--color-text-secondary)",
-    transition: "background 0.15s, color 0.15s",
+    color: "var(--color-link)",
   } as React.CSSProperties,
   lookbackLabel: {
     display: "flex",
@@ -269,7 +270,10 @@ export const styles: Record<string, React.CSSProperties> = {
     border: "1px solid var(--color-review-requested)",
     borderRadius: 999,
     boxShadow: "0 2px 8px var(--color-shadow)",
-    textAlign: "center" as const,
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    whiteSpace: "nowrap" as const,
     zIndex: 55,
   },
   // The full shorthand is repeated rather than overriding `borderColor` alone:
@@ -284,7 +288,6 @@ export const styles: Record<string, React.CSSProperties> = {
   },
   focusBannerBtnDone: {
     color: "var(--color-ready)",
-    border: "1px solid var(--color-ready)",
   },
   focusBannerBtn: {
     flexShrink: 0,
@@ -292,7 +295,7 @@ export const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     fontWeight: 600,
     borderRadius: 999,
-    border: "1px solid var(--color-border-subtle)",
+    border: "none",
     background: "transparent",
     color: "var(--color-link)",
     cursor: "pointer",
@@ -358,14 +361,14 @@ export const dropdownStyles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     gap: 6,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap" as const,
+    // Label names run long, so the name ellipsizes and the header keeps its row.
+    maxWidth: 160,
   },
   menuMobile: {
     left: 0,
     right: 0,
     minWidth: 0,
+    maxWidth: "none",
   },
   trigger: {
     display: "flex",
@@ -382,17 +385,12 @@ export const dropdownStyles: Record<string, React.CSSProperties> = {
     transition: "background 0.15s, color 0.15s",
     whiteSpace: "nowrap",
   },
-  triggerAvatar: {
-    width: 16,
-    height: 16,
-    borderRadius: "50%",
-    flexShrink: 0,
-  },
   menu: {
     position: "absolute",
     top: "calc(100% + 4px)",
     left: 0,
     minWidth: 200,
+    maxWidth: 300,
     background: "var(--color-header-bg)",
     border: "1px solid var(--color-border-subtle)",
     borderRadius: 8,
@@ -404,14 +402,22 @@ export const dropdownStyles: Record<string, React.CSSProperties> = {
     maxHeight: 280,
     overflowY: "auto" as const,
   },
-  // Label names run much longer than a login, so their trigger and menu are
-  // capped and the name ellipsizes inside them rather than stretching the
-  // dropdown across the header.
-  menuCapped: {
-    maxWidth: 280,
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: "50%",
+    flexShrink: 0,
   },
-  triggerLabelCapped: {
-    maxWidth: 150,
+  itemIcon: {
+    display: "flex",
+    justifyContent: "center",
+    width: 18,
+    flexShrink: 0,
+  },
+  empty: {
+    padding: "7px 12px",
+    fontSize: 13,
+    color: "var(--color-text-secondary)",
   },
   itemName: {
     minWidth: 0,
@@ -434,19 +440,15 @@ export const dropdownStyles: Record<string, React.CSSProperties> = {
     transition: "background 0.1s",
   },
   avatar: {
-    width: 20,
-    height: 20,
+    width: 16,
+    height: 16,
     borderRadius: "50%",
     flexShrink: 0,
   },
   count: {
     color: "var(--color-text-secondary)",
     fontSize: 12,
-    fontWeight: 400,
+    marginLeft: "auto",
     flexShrink: 0,
-  },
-  divider: {
-    height: 1,
-    background: "var(--color-border-subtle)",
   },
 };

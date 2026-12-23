@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { fetchUsageRound, fetchUsageWorkflows, type UsageCursors } from "../api";
 import type { WorkflowInfo, WorkflowJob } from "../types";
 import { formatDuration } from "./RunTimeline";
+import InfoTip from "./InfoTip";
 import Spinner from "./Spinner";
 import { styles } from "./WorkflowsView.styles";
 
@@ -15,6 +16,8 @@ import { styles } from "./WorkflowsView.styles";
 // count 20 minutes here, while the run itself only took 10.
 
 export type UsageWindow = "1d" | "7d" | "30d";
+
+export type UsageRanking = "workflows" | "jobs";
 
 export const USAGE_WINDOWS: { value: UsageWindow; label: string; days: number }[] = [
   { value: "1d", label: "24 hours", days: 1 },
@@ -35,9 +38,9 @@ const MAX_MEASURED_RUNS = 20_000;
 const BAR_TRANSITION_S = 0.6;
 const ROW_TRANSITION = { duration: BAR_TRANSITION_S, ease: [0.22, 1, 0.36, 1] as const };
 
-// Jobs listed under an expanded workflow, and rows in the job ranking.
-const TOP_JOBS = 10;
-const TOP_JOBS_OVERALL = 25;
+// Rows shown at first in each list, and how many "Show more" adds.
+const FIRST_ROWS = 10;
+const MORE_ROWS = 25;
 
 function parseTime(iso: string | null): number | null {
   if (!iso) return null;
@@ -87,12 +90,6 @@ function formatUsageDuration(seconds: number, withMinutes = true): string {
   return `${text} (${Math.round(seconds / 60).toLocaleString()} min)`;
 }
 
-function percent(part: number, total: number): string {
-  if (total <= 0) return "0%";
-  const p = (part / total) * 100;
-  return p < 1 ? "<1%" : `${Math.round(p)}%`;
-}
-
 export default function CiTimeUsage({
   token,
   owner,
@@ -100,6 +97,8 @@ export default function CiTimeUsage({
   branch,
   usageWindow,
   onWindowChange,
+  ranking,
+  onRankingChange,
   workflows,
   onSelectWorkflow,
   isMobile,
@@ -110,6 +109,8 @@ export default function CiTimeUsage({
   branch: string | null;
   usageWindow: UsageWindow;
   onWindowChange: (window: UsageWindow) => void;
+  ranking: UsageRanking;
+  onRankingChange: (ranking: UsageRanking) => void;
   // Used for names when a run carries none, and to know which rows can be
   // opened in the sidebar.
   workflows: WorkflowInfo[] | undefined;
@@ -119,7 +120,8 @@ export default function CiTimeUsage({
   isMobile: boolean;
 }) {
   const jobMinutes = !isMobile;
-  const [mode, setMode] = useState<"workflows" | "jobs">("workflows");
+  const [visibleRows, setVisibleRows] = useState(FIRST_ROWS);
+  const [visibleJobs, setVisibleJobs] = useState(FIRST_ROWS);
   const [expanded, setExpanded] = useState<number | null>(null);
 
   const days = USAGE_WINDOWS.find((w) => w.value === usageWindow)?.days ?? 7;
@@ -273,9 +275,9 @@ export default function CiTimeUsage({
   const workflowRows = [...byWorkflow.values()]
     .filter((wf) => wf.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds);
-  const jobRows = allJobs.slice(0, TOP_JOBS_OVERALL);
+  const jobRows = allJobs.slice(0, visibleRows);
 
-  const topSeconds = mode === "workflows" ? (workflowRows[0]?.seconds ?? 0) : (jobRows[0]?.seconds ?? 0);
+  const topSeconds = ranking === "workflows" ? (workflowRows[0]?.seconds ?? 0) : (jobRows[0]?.seconds ?? 0);
   const knownWorkflow = (id: number) => sidebarIds.has(id);
   const loadError = (workflowsQuery.error ?? runsQuery.error) as Error | null;
 
@@ -288,7 +290,7 @@ export default function CiTimeUsage({
           style={styles.retryBtn}
           onClick={() => (workflowsQuery.error ? workflowsQuery.refetch() : runsQuery.refetch())}
         >
-          Retry
+          Reload CI time usage
         </button>
       </div>
     );
@@ -299,11 +301,7 @@ export default function CiTimeUsage({
       <div style={styles.usageLoadingBlock} role="status">
         <Spinner size={36} color="var(--color-link)" />
         <span>
-          {workflowsQuery.isPending
-            ? "Loading workflows…"
-            : runs.length > 0
-              ? `Loading runs… ${runs.length} so far`
-              : "Loading runs…"}
+          {workflowsQuery.isPending ? "Loading workflows" : "Loading runs"}
         </span>
       </div>
     );
@@ -311,20 +309,20 @@ export default function CiTimeUsage({
     body = (
       <p style={styles.cardMessage}>
         {branch
-          ? `No finished run on ${branch} in the last ${days === 1 ? "24 hours" : `${days} days`}.`
-          : `No finished run in the last ${days === 1 ? "24 hours" : `${days} days`}.`}
+          ? `No finished runs on ${branch} in the last ${days === 1 ? "24 hours" : `${days} days`}`
+          : `No finished runs in the last ${days === 1 ? "24 hours" : `${days} days`}`}
       </p>
     );
   } else if (totalSeconds === 0) {
     body = (
       <p style={styles.cardMessage}>
-        None of these runs reported job timings, so there is no run time to rank.
+        These runs have no job timings
       </p>
     );
-  } else if (mode === "workflows") {
+  } else if (ranking === "workflows") {
     body = (
       <ol style={styles.usageList}>
-        {workflowRows.map((wf) => {
+        {workflowRows.slice(0, visibleRows).map((wf) => {
           const open = expanded === wf.workflowId;
           return (
             // A batch can change the order, and the row then slides to its
@@ -339,46 +337,52 @@ export default function CiTimeUsage({
               <button
                 className="workflow-run-item"
                 style={styles.usageRow}
-                onClick={() => setExpanded(open ? null : wf.workflowId)}
+                onClick={() => {
+                  setExpanded(open ? null : wf.workflowId);
+                  setVisibleJobs(FIRST_ROWS);
+                }}
                 aria-expanded={open}
-                title={open ? "Hide this workflow's jobs" : "Show which jobs use this workflow's time"}
               >
                 <Chevron open={open} />
                 <UsageBar
                   name={wf.name}
                   seconds={wf.seconds}
                   max={topSeconds}
-                  share={percent(wf.seconds, totalSeconds)}
-                  meta={`${wf.runs} run${wf.runs === 1 ? "" : "s"} · ${formatUsageDuration(wf.seconds / wf.runs)} per run`}
+                  meta={[
+                    `${wf.runs} run${wf.runs === 1 ? "" : "s"}`,
+                    `${formatUsageDuration(wf.seconds / wf.runs)} per run`,
+                  ]}
                 />
               </button>
               {open && (
                 <div style={styles.usageJobs}>
-                  {wf.jobs.slice(0, TOP_JOBS).map((job) => (
+                  {wf.jobs.slice(0, visibleJobs).map((job) => (
                     <div key={job.key} style={styles.usageJobRow}>
                       <UsageBar
                         name={job.name}
                         seconds={job.seconds}
                         max={wf.jobs[0]?.seconds ?? 0}
-                        share={percent(job.seconds, wf.seconds)}
                         meta={jobMeta(job, jobMinutes)}
+                        failures={job.failures}
                         withMinutes={jobMinutes}
                         small
                       />
                     </div>
                   ))}
-                  {wf.jobs.length > TOP_JOBS && (
-                    <p style={styles.usageMore}>
-                      and {wf.jobs.length - TOP_JOBS} more job
-                      {wf.jobs.length - TOP_JOBS === 1 ? "" : "s"}
-                    </p>
+                  {wf.jobs.length > visibleJobs && (
+                    <button
+                      style={styles.usageOpenBtn}
+                      onClick={() => setVisibleJobs((n) => n + MORE_ROWS)}
+                    >
+                      Show more jobs
+                    </button>
                   )}
                   {knownWorkflow(wf.workflowId) && (
                     <button
                       style={styles.usageOpenBtn}
                       onClick={() => onSelectWorkflow(wf.workflowId)}
                     >
-                      Open this workflow's run time over time →
+                      See run times
                     </button>
                   )}
                 </div>
@@ -404,8 +408,8 @@ export default function CiTimeUsage({
                 caption={job.workflowName}
                 seconds={job.seconds}
                 max={topSeconds}
-                share={percent(job.seconds, totalSeconds)}
                 meta={jobMeta(job, jobMinutes)}
+                failures={job.failures}
                 withMinutes={jobMinutes}
               />
             </div>
@@ -415,29 +419,17 @@ export default function CiTimeUsage({
     );
   }
 
-  const notes = [
-    loadError && runs.length > 0 ? `stopped early: ${loadError.message}` : null,
-    capped ? `stopped after the ${MAX_MEASURED_RUNS} most recent runs` : null,
-  ].filter(Boolean);
+  const hiddenRows =
+    totalSeconds > 0 &&
+    (ranking === "workflows" ? workflowRows.length : allJobs.length) > visibleRows;
 
   return (
     <section style={styles.trendCard}>
       <div style={styles.trendHeader}>
         <h2 style={styles.trendTitle}>
           CI time usage
-          {walking && <Spinner size={16} color="var(--color-link)" label="Loading" />}
-          {branch && (
-            <span style={styles.trendTitleBranch} title={`Runs on ${branch} only`}>
-              {branch}
-            </span>
-          )}
+          <InfoTip text="Time jobs spent on a runner in finished runs, close to what GitHub bills. Jobs that run in parallel all count. A re-run counts its latest attempt." />
         </h2>
-        <p style={styles.trendSubtitle}>
-          Which workflows and jobs use the most runner time. Each job adds the
-          time it ran on a runner, so jobs that run in parallel all count. This is
-          close to what GitHub bills as Actions minutes. Only finished runs are
-          counted, and a re-run counts only its latest attempt.
-        </p>
       </div>
 
       <div style={styles.usageControls}>
@@ -462,10 +454,13 @@ export default function CiTimeUsage({
               key={m}
               style={{
                 ...styles.usageSegmentBtn,
-                ...(m === mode ? styles.usageSegmentBtnActive : {}),
+                ...(m === ranking ? styles.usageSegmentBtnActive : {}),
               }}
-              aria-pressed={m === mode}
-              onClick={() => setMode(m)}
+              aria-pressed={m === ranking}
+              onClick={() => {
+                onRankingChange(m);
+                setVisibleRows(FIRST_ROWS);
+              }}
             >
               {m === "workflows" ? "By workflow" : "By job"}
             </button>
@@ -473,8 +468,7 @@ export default function CiTimeUsage({
         </div>
         {totalSeconds > 0 && (
           <span style={styles.usageTotal}>
-            Total{walking ? " so far" : ""}: <strong>{formatUsageDuration(totalSeconds)}</strong> over{" "}
-            {runs.length} run{runs.length === 1 ? "" : "s"}
+            Total{walking ? " so far" : ""} <strong>{formatUsageDuration(totalSeconds)}</strong>
           </span>
         )}
       </div>
@@ -486,14 +480,11 @@ export default function CiTimeUsage({
           <div style={styles.usageLoadingBannerRow}>
             <Spinner size={18} color="var(--color-link)" />
             <span style={styles.usageLoadingText}>
-              Still loading older runs — the numbers below will grow.{" "}
-              <strong>{runs.length}</strong> run{runs.length === 1 ? "" : "s"} so far
-              {reached ? `, back to ${reached}` : ""}.
+              Loading older runs{reached ? `, back to ${reached}` : ""}
             </span>
             <button
               style={styles.usageStopBtn}
               onClick={stopLoading}
-              title="Stop loading older runs and keep the ranking as it is now"
             >
               Stop loading
             </button>
@@ -507,7 +498,6 @@ export default function CiTimeUsage({
             aria-label="Share of the time window loaded"
           >
             <div
-              className="usage-progress-fill"
               style={{ ...styles.usageProgressFill, width: `${Math.max(4, progress * 100)}%` }}
             />
           </div>
@@ -516,12 +506,19 @@ export default function CiTimeUsage({
 
       {body}
 
+      {hiddenRows && (
+        <button
+          style={styles.usageMoreBtn}
+          onClick={() => setVisibleRows((n) => n + MORE_ROWS)}
+        >
+          {ranking === "workflows" ? "Show more workflows" : "Show more jobs"}
+        </button>
+      )}
+
       {stopped && hasNextPage && (
         <div style={styles.usageStoppedNote}>
           <span>
-            Loading stopped: this ranking covers the {runs.length} most recent run
-            {runs.length === 1 ? "" : "s"}
-            {reached ? `, back to ${reached}` : ""}, not the whole window.
+            {reached ? `Runs since ${reached} only` : "Some runs are not loaded"}
           </span>
           <button style={styles.usageOpenBtn} onClick={resumeLoading}>
             Resume loading
@@ -529,22 +526,28 @@ export default function CiTimeUsage({
         </div>
       )}
 
-      {notes.length > 0 && (
-        <div style={styles.trendFooter}>
-          <p style={styles.trendNote}>{notes.join(" · ")}</p>
+      {loadError && runs.length > 0 && (
+        <div style={styles.usageStoppedNote} role="alert">
+          <span>Could not load older runs: {loadError.message}</span>
+          <button style={styles.usageOpenBtn} onClick={() => fetchNextPage()}>
+            Load older runs
+          </button>
         </div>
+      )}
+      {capped && (
+        <p style={styles.trendNote}>
+          {MAX_MEASURED_RUNS.toLocaleString()} most recent runs only
+        </p>
       )}
     </section>
   );
 }
 
-function jobMeta(job: JobUsage, withMinutes: boolean): string {
-  const parts = [
+function jobMeta(job: JobUsage, withMinutes: boolean): string[] {
+  return [
     `${job.runs} run${job.runs === 1 ? "" : "s"}`,
-    `${formatUsageDuration(job.seconds / job.runs, withMinutes)} each`,
+    `${formatUsageDuration(job.seconds / job.runs, withMinutes)} per run`,
   ];
-  if (job.failures > 0) parts.push(`${job.failures} failed`);
-  return parts.join(" · ");
 }
 
 function UsageBar({
@@ -552,8 +555,8 @@ function UsageBar({
   caption,
   seconds,
   max,
-  share,
   meta,
+  failures = 0,
   small = false,
   withMinutes = true,
 }: {
@@ -561,8 +564,8 @@ function UsageBar({
   caption?: string;
   seconds: number;
   max: number;
-  share: string;
-  meta: string;
+  meta: string[];
+  failures?: number;
   small?: boolean;
   withMinutes?: boolean;
 }) {
@@ -581,11 +584,10 @@ function UsageBar({
       <span style={styles.usageBarHead}>
         <span style={{ ...styles.usageName, ...(small ? styles.usageNameSmall : {}) }} title={name}>
           {name}
-          {caption && <span style={styles.usageCaption}> · {caption}</span>}
+          {caption && <span style={styles.usageCaption}>{caption}</span>}
         </span>
         <span style={styles.usageValue}>
           {formatUsageDuration(seconds, withMinutes)}
-          <span style={styles.usageShare}>{share}</span>
         </span>
       </span>
       <span style={{ ...styles.usageTrack, ...(small ? styles.usageTrackSmall : {}) }}>
@@ -597,7 +599,12 @@ function UsageBar({
           }}
         />
       </span>
-      <span style={styles.usageMeta}>{meta}</span>
+      <span style={styles.usageMeta}>
+        {meta.map((fact) => (
+          <span key={fact}>{fact}</span>
+        ))}
+        {failures > 0 && <span style={styles.usageFailed}>{failures} failed</span>}
+      </span>
     </span>
   );
 }

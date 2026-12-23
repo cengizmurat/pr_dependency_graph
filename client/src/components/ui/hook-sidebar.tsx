@@ -170,7 +170,7 @@ export function HookSidebar({
       {label && (
         <span
           data-slot="hook-sidebar-label"
-          className="pb-2 pl-1 pr-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground"
+          className="pb-2 pl-1 pr-2 text-[12px] font-semibold text-muted-foreground"
         >
           {label}
         </span>
@@ -221,7 +221,7 @@ export function HookSidebar({
               "flex w-full min-w-0 items-center gap-2 rounded-lg py-1.5 pl-5 pr-2 text-left text-sm outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
               isActive
                 ? "text-foreground"
-                : "text-foreground/50 hover:text-foreground/80",
+                : "text-foreground/75 hover:text-foreground",
             ),
           };
           const content = (
@@ -234,6 +234,22 @@ export function HookSidebar({
                 >
                   {badge}
                 </span>
+              )}
+              {/* A row that opens a list says so before it is hovered. */}
+              {renderBelow && (
+                <svg
+                  aria-hidden
+                  width="10"
+                  height="10"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  className={cn(
+                    "shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+                    isActive && "rotate-90",
+                  )}
+                >
+                  <path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" strokeWidth="1.5" />
+                </svg>
               )}
             </>
           );

@@ -10,7 +10,7 @@ function readVar(name: string, fallback: string): string {
   return value || fallback;
 }
 
-// The canvas, WebGL and SVG-gradient components paint with a real colour
+// The copied Rare UI components paint with a real colour
 // value rather than a var() reference, so this resolves one of the theme's
 // custom properties from the root element, and again when the colour scheme
 // flips.
